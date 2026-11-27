@@ -1,5 +1,5 @@
 # VibeStack
-
+When You Acess Vibestack from the Railway Link you can use dummy emails and dummy password as they are kept for demonstration purposes.
 **Describe an application in plain English. Eight AI agents design it, build it as a full-stack web app (a React frontend on a FastAPI, Flask or Django backend), test it, find and fix their own bugs, and run it live.**
 
 VibeStack is a LangGraph state machine of eight agents, not a single prompt:
