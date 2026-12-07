@@ -13,12 +13,14 @@ Run from the CLI:
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import sqlite3
 import sys
+import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
@@ -40,10 +42,42 @@ NODE_ORDER = [
 ]
 
 
+# Where a build's time goes, in the words the UI and the eval tables use.
+STAGES = {"parse_spec": "design", "plan": "design", "generate": "code", "validate": "test", "classify": "repair",
+          "reflect": "repair", "package": "package", "failure_report": "package"}
+
+
+def stage_seconds(timings: list[dict[str, Any]] | None) -> dict[str, float]:
+    """Seconds per stage (design, code, test, repair, package) from state["timings"]."""
+    out = dict.fromkeys(dict.fromkeys(STAGES.values()), 0.0)
+    for t in timings or []:
+        stage = STAGES.get(t.get("node", ""))
+        if stage:
+            out[stage] = round(out[stage] + float(t.get("seconds", 0)), 2)
+    return out
+
+
+def timed(name: str, fn: Callable[[AgentState], dict[str, Any]]) -> Callable[[AgentState], dict[str, Any]]:
+    """Run an agent step and record how long it took ({node, seconds} in state["timings"]).
+
+    The numbers show where a build's time goes (the UI's time breakdown, the eval tables). A step that
+    pauses for the design review is not recorded: it runs again, and is timed, once the user answers.
+    """
+
+    @functools.wraps(fn)
+    def run(state: AgentState) -> dict[str, Any]:
+        started = time.monotonic()
+        out = fn(state)
+        timing = {"node": name, "seconds": round(time.monotonic() - started, 2)}
+        return {**out, "timings": [*(out.get("timings") or []), timing]} if isinstance(out, dict) else out
+
+    return run
+
+
 def build_graph(checkpointer: BaseCheckpointSaver | None = None):
     g = StateGraph(AgentState)
     for name in NODE_ORDER:
-        g.add_node(name, getattr(nodes, name))
+        g.add_node(name, timed(name, getattr(nodes, name)))
 
     # "Keep fixing" (options.resume) continues healing the given code: straight to the Validator.
     g.add_conditional_edges(START, lambda s: "validate" if (s.get("options") or {}).get("resume") else "parse_spec",

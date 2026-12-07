@@ -18,7 +18,7 @@ API docs: http://localhost:8000/docs
 
 The app starts with realistic demo data from the design ({{ spec.entities | length }} tables, `app/seed_data.json`),
 loaded once into an empty database. Turn it off with `SEED_DEMO_DATA=0`.
-{% if spec.auth %}In dev, log in as `admin@vibestack.dev` / `demo-pass-123`; that account owns the demo rows.
+{% if spec.auth %}In dev, log in as `{{ demo_email }}` / `{{ demo_password }}` (or press *Fill in for me* on the login screen); that account owns the demo rows.
 {% endif %}
 ## Security and operations
 

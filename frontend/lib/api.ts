@@ -108,7 +108,7 @@ export type Snapshot = {
   changes?: { added: string[]; changed: string[]; removed: string[] } | null;
   prompt?: string;
   status: string;
-  options?: { stack?: string; codegen_mode?: string; plugins?: string[]; review_design?: boolean };
+  options?: { stack?: string; codegen_mode?: string; plugins?: string[]; review_design?: boolean; fast?: boolean };
   plugin_choices?: PluginChoice[];
   spec?: Spec;
   file_plan?: { path: string; owner: string; purpose: string }[];
@@ -116,7 +116,8 @@ export type Snapshot = {
   ledger?: LedgerEntry[];
   validation?: Validation | null;
   iteration?: number;
-  usage?: { total_tokens?: number; cost_usd?: number; llm_calls?: number };
+  usage?: { total_tokens?: number; cost_usd?: number; llm_calls?: number; llm_seconds?: number };
+  timings?: Timing[];
   requirements?: Requirement[];
   bugs?: Bug[];
   review?: ReviewNote[];
@@ -127,6 +128,9 @@ export type Snapshot = {
   has_artifact?: boolean;
   has_draft?: boolean;
 };
+
+/** How long one agent step took (agent/graph.py timed). */
+export type Timing = { node: string; seconds: number };
 
 export type PluginInfo = { name: string; description: string; hooks: string[]; default: boolean; when?: string; always?: boolean };
 export type PluginChoice = { name: string; by: "user" | "architect" | "planner" | "default"; reason: string };
@@ -145,7 +149,14 @@ export type ServerConfig = {
   models: { strong: string; cheap: string; fallback: string };
   deploy_enabled?: boolean;
   deploy_domain?: string | null;
+  guest_enabled?: boolean;
+  guest_runs_per_day?: number;
+  /** How to sign in to a generated app's live preview (the demo account owns the sample data). */
+  demo_login?: { email: string; password: string };
 };
+
+export type Me = { id: number; email: string; is_admin: boolean; is_guest?: boolean };
+export type GuestLogin = { token: string; email: string; guest: true; project_id: string | null };
 
 export type DeployStep = { id: string; label: string; state: "waiting" | "running" | "done" | "failed"; detail: string };
 export type Deployment = {
@@ -229,6 +240,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (text ? JSON.parse(text) : null) as T;
 }
 
+/** A server error as a sentence a visitor understands, with the server's own words when they help. */
+export function friendlyError(err: unknown): string {
+  const message = (err as Error)?.message ?? String(err);
+  const status = err instanceof ApiError ? err.status : Number(message.match(/^(\d{3}):/)?.[1] ?? 0);
+  const detail = message.replace(/^\d+: /, "");
+  if (status === 401 && detail.includes("wrong email")) return "That email and password do not match an account. New here? Create an account, or try it as a guest.";
+  if (status === 409 && detail.includes("already registered")) return "An account with this email already exists. Log in instead, or use another email.";
+  if (status === 403 && detail.includes("invite")) return "This server needs an invite code to create an account. Try it as a guest instead: no code needed.";
+  if (status === 429) return detail.charAt(0).toUpperCase() + detail.slice(1) + ".";
+  if (status === 503) return "The server is busy right now. Please try again in a minute.";
+  if (!status && /fetch|network/i.test(message)) return "Cannot reach the server. Check your connection and try again.";
+  return detail;
+}
+
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 // Links the browser opens by itself (event stream, downloads) cannot send headers: pass the token in the URL.
 const withToken = (url: string) => `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(getToken())}`;
@@ -238,7 +263,8 @@ export const api = {
   register: (email: string, password: string, invite_code?: string) =>
     request<{ token: string; email: string }>("/api/auth/register", post({ email, password, invite_code })),
   login: (email: string, password: string) => request<{ token: string; email: string }>("/api/auth/login", post({ email, password })),
-  me: () => request<{ id: number; email: string; is_admin: boolean }>("/api/auth/me"),
+  guest: () => request<GuestLogin>("/api/auth/guest", { method: "POST" }),
+  me: () => request<Me>("/api/auth/me"),
   runs: () => request<RunSummary[]>("/api/runs"),
   stats: () => request<{ mine: Stats; everyone?: Stats }>("/api/stats"),
   snapshot: (id: string) => request<Snapshot>(`/api/runs/${id}`),

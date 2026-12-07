@@ -126,6 +126,12 @@ class Settings:
     # Public deployments: ACCESS_CODE is an invite code needed to create an account.
     access_code: str = field(default_factory=lambda: os.environ.get("ACCESS_CODE", ""))
     max_runs_per_day: int = field(default_factory=lambda: _env_int("MAX_RUNS_PER_DAY", 25))
+    # One-click guest accounts for visitors (recruiters, demos): no email, no password, no invite code.
+    # Each guest gets a private account, a finished showcase app to look at, and fast builds.
+    guest_enabled: bool = field(default_factory=lambda: os.environ.get("GUEST_ENABLED", "1") != "0")
+    guest_runs_per_day: int = field(default_factory=lambda: _env_int("GUEST_RUNS_PER_DAY", 5))
+    # The blueprint a new guest's showcase project is built from ("" = no showcase).
+    guest_showcase_blueprint: str = field(default_factory=lambda: os.environ.get("GUEST_SHOWCASE_BLUEPRINT", "clinic"))
     admin_emails: frozenset[str] = field(
         default_factory=lambda: frozenset(
             e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()

@@ -21,6 +21,12 @@
 - [x] **Focused code generation**: the AI writes only the business logic (custom actions); everything else is verified templates. Repairs can only change those files.
 - [x] **Rule-test calibration**: the Architect's tests are checked against the verified templates before any code is written.
 - [x] **Keep fixing / Rebuild** after a failed version, a **draft preview** within about a minute, and live progress from every agent.
+- [x] **Visitor-friendly (v4 UI):**
+  - one-click guest accounts with a showcase app
+  - fast mode for guest builds
+  - a guided tour, a glossary, Simple and Engineer views, and a plain-English "What happened"
+  - a demo-login and "things to try" guide for every generated app, plus "Fill in for me" and "Getting started" inside the app
+  - per-stage build timings in the UI and the eval tables
 
 ## Still to do (team)
 1. **Provider:** create a Gemini key (aistudio.google.com/apikey) and **enable billing**: Gemini 4 Argon, the default builder, has no free tier. Run `python scripts/check_llm.py --list` to see the model ids, then `python scripts/check_llm.py` (it also checks function calling), then `--full`. Without billing, set `FREE_TIER=1`.

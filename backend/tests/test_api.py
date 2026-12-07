@@ -115,7 +115,9 @@ def test_live_preview_runs_generated_app_behind_proxy(fake_llm):
         base = r.json()["base"]
         assert run_id not in base  # an unguessable key, not the run id
         try:
-            assert client.get(f"{base}/health").json() == {"status": "ok"}
+            # The preview shares its demo sign-in, for the login screen's "Fill in for me" button.
+            assert client.get(f"{base}/health").json() == {
+                "status": "ok", "demo": {"email": "admin@vibestack.dev", "password": "demo-pass-123"}}
 
             # Swagger UI works behind the proxy: it points at the prefixed OpenAPI document.
             docs = client.get(f"{base}/docs").text
@@ -152,7 +154,9 @@ def test_django_preview_boots_after_migrate(fake_llm):
         assert _wait(client, run_id, {"succeeded", "failed", "error"}, me)["status"] == "succeeded"
         base = client.post(f"/api/runs/{run_id}/preview", headers=me).json()["base"]
         try:
-            assert client.get(f"{base}/health").json() == {"status": "ok"}
+            # The preview shares its demo sign-in, for the login screen's "Fill in for me" button.
+            assert client.get(f"{base}/health").json() == {
+                "status": "ok", "demo": {"email": "admin@vibestack.dev", "password": "demo-pass-123"}}
             assert "openapi" in client.get(f"{base}/docs").text
             assert len(client.get(f"{base}/posts/").json()) == 5  # the preview starts with the demo rows
         finally:

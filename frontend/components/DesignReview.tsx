@@ -33,8 +33,9 @@ export function DesignReview({ runId, spec: original, onSent }: { runId: string;
       <div className="rounded-xl border border-signal-400/40 bg-signal-400/5 p-4">
         <h2 className="font-display text-lg text-ink-50">Check the design before any code is written</h2>
         <p className="mt-1 text-sm text-ink-300">
-          The Architect designed {spec.entities.length} tables{spec.actions?.length ? ` and ${spec.actions.length} actions` : ""}. Change permissions and
-          features here, or describe a change in words. Nothing is built until you approve.
+          The designer agent planned {spec.entities.length} kinds of data{spec.actions?.length ? ` and ${spec.actions.length} business rules` : ""}.
+          Look it over: change who may do what, switch features on or off, or describe a change in words. Nothing is built until you approve.
+          Happy with it? Just press the button.
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button
@@ -74,7 +75,7 @@ export function DesignReview({ runId, spec: original, onSent }: { runId: string;
         <EntityDiagram spec={spec} />
       </Block>
 
-      <Block title="Who can change what" note="Click a cell to allow or block a role. Admins (ADMIN_EMAILS) can always do everything.">
+      <Block title="Who can change what" note="Click a cell to allow or block a kind of user. Admins can always do everything.">
         <PermissionMatrix spec={spec} setEntity={setEntity} />
       </Block>
 
@@ -298,7 +299,7 @@ function StateMachines({ spec }: { spec: Spec }) {
   );
   if (!machines.length) return null;
   return (
-    <Block title="Status flows" note="Any change not shown here is refused (409).">
+    <Block title="Status flows" note="Records can only move along the arrows shown here; the app refuses any other change.">
       <div className="space-y-3">
         {machines.map(({ entity, field }) => (
           <div key={`${entity}.${field.name}`}>

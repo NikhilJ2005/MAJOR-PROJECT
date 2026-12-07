@@ -58,6 +58,7 @@ from .ledger import (
     write_artifact,
 )
 from .llm import (
+    FastLLM,
     LLMError,
     Usage,
     ask,
@@ -116,8 +117,21 @@ def _count_tests(source: str) -> int:
     return len(re.findall(r"^def test_", source, re.MULTILINE))
 
 
-def _require_llm() -> Any:
+def _fast(state: AgentState) -> bool:
+    return bool(_opts(state).get("fast"))
+
+
+def run_llm(state: AgentState) -> Any:
+    """This run's model client: in fast mode (guest builds) the quick model does every job (llm.FastLLM)."""
     llm = get_llm()
+    return FastLLM(llm) if llm is not None and _fast(state) else llm
+
+
+FAST_HEAL_LIMIT = 6  # fast mode gives up on a stuck repair sooner: the verified templates are the next rung
+
+
+def _require_llm(state: AgentState) -> Any:
+    llm = run_llm(state)
     if llm is None:
         raise LLMError("no LLM API key is set (GROQ_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY) and no spec was provided")
     return llm
@@ -152,7 +166,8 @@ def _design(llm: Any, state: AgentState) -> tuple[ProjectSpec, list[str], Usage]
 
     def design(text: str, usage: Usage | None = None) -> tuple[ProjectSpec, Usage]:
         system = prompts.SPEC_SYSTEM + prompts.PLUGIN_CATALOG.format(catalog=plugins.catalog() or "(none)") + _rules(state)
-        spec, used = structured(llm, "strong", system, text, ProjectSpec, effort=settings.architect_effort, stream=live)
+        spec, used = structured(llm, "strong", system, text, ProjectSpec,
+                                effort="low" if _fast(state) else settings.architect_effort, stream=live)
         live.done()
         if usage:
             used.add(usage)
@@ -212,7 +227,7 @@ def _rule_tests(llm: Any, spec: ProjectSpec, ledger: list[dict[str, Any]], usage
 
 
 def _redesign(state: AgentState) -> dict[str, Any]:
-    llm = _require_llm()
+    llm = _require_llm(state)
     progress("parse_spec", "Changing the design as you asked…")
     spec, missing, usage = _design(llm, {**state, "base_spec": state["spec"], "prompt": state["design_feedback"]})
     coverage = "all requirements covered" if not missing else f"not covered: {', '.join(missing)}"
@@ -238,7 +253,7 @@ def parse_spec(state: AgentState) -> dict[str, Any]:
             "status": "spec_ready",
             "ledger": [entry("architect", f"used provided spec ({spec.stack})", "spec supplied with the request")],
         }
-    llm = _require_llm()
+    llm = _require_llm(state)
     progress("parse_spec", "Designing the data model, rules and screens…")
     spec, missing, usage = _design(llm, state)
     progress("parse_spec", f"Designed {len(spec.entities)} entities")
@@ -332,7 +347,7 @@ def generate(state: AgentState) -> dict[str, Any]:
     ledger: list[dict[str, Any]] = []
     total = Usage()
     mode = _opts(state).get("codegen_mode") or settings.codegen_mode
-    model = get_llm()
+    model = run_llm(state)
     llm = model if mode == "llm" else None
     writer = live_writer()
 
@@ -585,6 +600,8 @@ def _keep_healing(state: AgentState) -> tuple[bool, str]:
         return (True, f"fixed policy: repair {attempts + 1} of {fixed}") if attempts < fixed else (
             False, f"fixed limit of {fixed} repair attempts reached")
     safety, budget = scaled_limits(_spec(state), settings.max_heal_safety, settings.max_cost_per_run_usd)
+    if _fast(state):
+        safety = min(safety, FAST_HEAL_LIMIT)
     return should_continue(
         state.get("heal_history", []),
         tokens_used=int((state.get("usage") or {}).get("total_tokens", 0)),
@@ -666,7 +683,7 @@ def reflect(state: AgentState) -> dict[str, Any]:
     agent = "reflector"
     tool_calls: list[dict[str, Any]] = []
 
-    llm = get_llm()
+    llm = run_llm(state)
     rung = repair_rung(state.get("heal_history", []), llm is not None)
     if llm is not None and path and rung in ("cheap", "strong"):
         try:

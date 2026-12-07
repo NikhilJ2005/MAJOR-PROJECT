@@ -34,6 +34,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from .codegen import DEMO_EMAIL
 from .config import settings
 
 # Which agent a sandbox run belongs to, for its "still running" messages (the Reflector's tool sets "reflect").
@@ -169,7 +170,7 @@ class LocalSandbox:
             # exhausts the address-space limit and new threads fail. Two arenas are plenty.
             "MALLOC_ARENA_MAX": "2",
             "ENV": "test",  # generated apps: create tables on start, throwaway SECRET_KEY
-            "ADMIN_EMAILS": "admin@vibestack.dev",  # the live preview's demo admin account
+            "ADMIN_EMAILS": DEMO_EMAIL,  # the live preview's demo admin account
             "DJANGO_SETTINGS_MODULE": "app.settings",
             "FLASK_SKIP_DOTENV": "1",
             # Host plugins (e.g. langsmith) must not leak into the generated project's tests.

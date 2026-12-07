@@ -22,7 +22,10 @@ HERE = Path(__file__).parent
 
 
 def health(request):
-    return JsonResponse({"status": "ok"})
+    from app import seed
+
+    demo = seed.demo_login()  # dev and the live preview only
+    return JsonResponse({"status": "ok", "demo": demo} if demo else {"status": "ok"})
 
 
 def ready(request):
