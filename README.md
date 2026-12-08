@@ -1,5 +1,18 @@
 # VibeStack
-When You Acess Vibestack from the Railway Link you can use dummy emails and dummy password as they are kept for demonstration purposes.
+
+## Try it in 60 seconds
+
+1. Open the live app (the Railway link on this repository's page).
+2. Press **Try it now as a guest**. There is nothing to type: you get a private guest account. (Prefer an account? Any made-up email such as `you@example.com` and any 8-character password work. No email is ever sent.)
+3. A ready-made **clinic appointments** app builds in front of you in about a minute. A short guided tour explains the screen.
+4. When it is ready, the **How to use your app** panel shows the demo login for the generated app (`admin@vibestack.dev` / `demo-pass-123`; its login screen also has a **Fill in for me** button) and a list of things to try.
+5. Ask for a change in the chat, such as *"add reviews with a 1–5 star rating"*, and watch version 2 being built. **What happened** explains the build in plain English. **Engineer view** shows the code, the tests and every automatic fix.
+
+| Sign in | The generated app, with its guide | The build in plain English |
+|---|---|---|
+| ![Login with guest access](docs/screenshots/login.png) | ![Generated app and how-to guide](docs/screenshots/app-guide.png) | ![What happened](docs/screenshots/what-happened.png) |
+
+**What it is, in one paragraph.** Most AI app builders produce code that nobody checked. VibeStack is a multi-agent system (8 agents in LangGraph) that designs a full-stack web app from a sentence, writes it, starts it in a locked-down sandbox, tests it the way a user would (including breaking the rules on purpose), and repairs its own bugs until every test passes. It stops on its own when repairs stop helping. It supports three Python backends (FastAPI, Flask, Django) with a React frontend, versioned follow-up edits, live previews and one-click Kubernetes deploys.
 
 **Describe an application in plain English. Eight AI agents design it, build it as a full-stack web app (a React frontend on a FastAPI, Flask or Django backend), test it, find and fix their own bugs, and run it live.**
 
@@ -77,6 +90,13 @@ Every generated project contains:
   - Every model call has a deadline.
   - Builds can be stopped.
 - **Guided prompts and project rules:** six starter apps, a step-by-step prompt builder, and per-project rules that every agent follows.
+- **Made for first-time visitors:**
+  - **One-click guests.** `POST /api/auth/guest` creates a private throwaway account and builds a showcase blueprint for it (`GUEST_SHOWCASE_BLUEPRINT`).
+  - **Fast mode for guests.** The quick model does every job, there is no design-review pause, and stuck repairs fall back to verified templates sooner.
+  - **Guest limits.** `GUEST_RUNS_PER_DAY` builds a day.
+  - **Plain-English workspace.** A guided tour, a glossary, Simple and Engineer views, and a "What happened" summary.
+  - **How to use the generated app.** A demo-login and "things to try" guide in the platform. Inside the app itself: a "Fill in for me" button and a "Getting started" card. The demo login is shared only in dev and the live preview, through `/health`.
+- **Build timings:** every agent step is timed (`state["timings"]`) and every model call records its wall time (`usage.llm_seconds`). The UI shows a per-stage time bar (design, code, testing, fixing, packaging), and the eval tables get `design_s`, `code_s`, `test_s`, `repair_s`, `package_s` and `llm_s` columns.
 - **Live preview:** the generated app runs in a sandbox behind a private `/preview/<key>/` link and is shown in the workspace as a real app, with desktop and phone views. A **draft** opens within about a minute (the verified screens, while the business logic is still being written), and every agent reports what it is doing live.
 - **Sandbox:** generated code runs as an unprivileged user, with a scrubbed environment and OS limits on memory, CPU, processes and files.
 - **Any model provider:** `LLM_PROVIDER` can be Gemini (the default: Gemini 4 Argon builds, Gemini 3.8 Flash does the quick jobs), Groq, OpenRouter or any OpenAI-compatible API. Rate limits (429) are retried with backoff, and `LLM_MAX_PARALLEL` keeps free tiers happy.
@@ -135,7 +155,7 @@ cd frontend && npm install && npm run dev        # http://localhost:3000, then c
 python scripts/check_llm.py                      # checks that the configured models answer
 ```
 
-The backend serves the UI from `frontend/out/` (a static export). After every `git pull`, run `npm run build` in `frontend/`, or you will see an old build; the header shows the UI version (v3). The server logs a warning when the build is out of date.
+The backend serves the UI from `frontend/out/` (a static export). After every `git pull`, run `npm run build` in `frontend/`, or you will see an old build; the header shows the UI version (v4). The server logs a warning when the build is out of date.
 
 CLI only:
 

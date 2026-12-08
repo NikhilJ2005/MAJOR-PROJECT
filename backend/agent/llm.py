@@ -93,6 +93,7 @@ class Usage:
     cost_usd: float = 0.0
     calls: int = 0
     models: dict[str, int] = field(default_factory=dict)
+    seconds: float = 0.0  # wall-clock time spent waiting for the model (fallbacks and tool rounds included)
 
     @property
     def total_tokens(self) -> int:
@@ -105,6 +106,7 @@ class Usage:
             "total_tokens": self.total_tokens,
             "cost_usd": round(self.cost_usd, 6),
             "llm_calls": self.calls,
+            "llm_seconds": round(self.seconds, 2),
         }
 
     def add(self, other: Usage) -> None:
@@ -112,6 +114,7 @@ class Usage:
         self.completion_tokens += other.completion_tokens
         self.cost_usd += other.cost_usd
         self.calls += other.calls
+        self.seconds += other.seconds
         for m, n in other.models.items():
             self.models[m] = self.models.get(m, 0) + n
 
@@ -277,6 +280,7 @@ class ProviderLLM:
         elif role == "cheap":
             attempts.append(self._models["strong"])  # the cheap model failed: let the strong one try once
         last: Exception | None = None
+        started = time.monotonic()
         for name, chat in attempts:
             if effort and "reasoning_effort" in model_options(name, effort):
                 chat = chat.bind(reasoning_effort=effort)  # this job's thinking level
@@ -293,7 +297,9 @@ class ProviderLLM:
                 log.warning("model %s failed after %.1fs: %s", name, time.monotonic() - t0, exc)
                 last = exc
                 continue
-            return _content(msg), _usage(name, msg)
+            used = _usage(name, msg)
+            used.seconds = time.monotonic() - started
+            return _content(msg), used
         raise LLMError(f"all models failed: {last}")
 
     @staticmethod
@@ -331,7 +337,8 @@ class ProviderLLM:
         answer_now = chat.bind_tools(schemas, tool_choice="none")
         messages: list[Any] = [SystemMessage(system), HumanMessage(user)]
         usage = Usage()
-        deadline = time.monotonic() + settings.call_deadline(name) + 60  # the whole repair, tools included
+        started = time.monotonic()
+        deadline = started + settings.call_deadline(name) + 60  # the whole repair, tools included
         for _ in range(toolbox.max_calls + 2):  # a safety net in case a provider ignores tool_choice
             model = answer_now if len(toolbox.calls) >= toolbox.max_calls else with_tools
             left = deadline - time.monotonic()
@@ -346,13 +353,42 @@ class ProviderLLM:
             usage.add(_usage(name, msg))
             messages.append(msg)
             if not msg.tool_calls:
+                usage.seconds = time.monotonic() - started
                 return _content(msg), usage
             for call in msg.tool_calls:
                 messages.append(ToolMessage(toolbox.call(call["name"], call["args"]), tool_call_id=call["id"]))
+        usage.seconds = time.monotonic() - started
         return _content(msg), usage  # the last reply; the caller also keeps the staged write_file changes
 
 
 OpenRouterLLM = ProviderLLM  # old name, kept for scripts
+
+
+class FastLLM:
+    """Fast mode (guest builds): every job the strong model would do goes to the quick model instead.
+
+    Wraps any client, so the agents' code does not change: they still ask for "strong" where a design or a
+    hard repair needs it, and get the quick model, which answers in seconds instead of minutes.
+    """
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+
+    @staticmethod
+    def _role(role: Role) -> Role:
+        return "cheap" if role == "strong" else role
+
+    def complete(self, role: Role, system: str, user: str, effort: str | None = None,
+                 stream: Stream | None = None) -> tuple[str, Usage]:
+        if "effort" in inspect.signature(self.inner.complete).parameters:
+            return self.inner.complete(self._role(role), system, user, effort=effort, stream=stream)
+        return self.inner.complete(self._role(role), system, user)
+
+    def __getattr__(self, name: str) -> Any:  # chat(), call logs of test doubles, ...
+        value = getattr(self.inner, name)  # AttributeError when the client has no such method: hasattr stays honest
+        if name == "complete_with_tools":
+            return lambda role, system, user, toolbox: value(self._role(role), system, user, toolbox)
+        return value
 
 
 def _content(msg: Any) -> str:

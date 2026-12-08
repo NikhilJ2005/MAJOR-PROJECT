@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Architecture } from "@/components/Architecture";
-import { AgentSteps, BuildMeter, deriveSteps, explainStop } from "@/components/AgentSteps";
+import { AgentSteps, BuildMeter, BuildTimeBreakdown, deriveSteps, explainStop } from "@/components/AgentSteps";
+import { AppGuide } from "@/components/AppGuide";
 import { HealingPanel } from "@/components/HealingPanel";
 import { DeployButton } from "@/components/DeployPanel";
 import { DesignReview } from "@/components/DesignReview";
@@ -11,17 +12,49 @@ import { LiveCode } from "@/components/LiveCode";
 import { StatusDot } from "@/components/Home";
 import { BugsAndHealing, Empty } from "@/components/Ledger";
 import { Tests } from "@/components/Tests";
-import { API, api, type ProjectDetail, type Snapshot, type Version } from "@/lib/api";
+import { Tour, WORKSPACE_TOUR } from "@/components/Tour";
+import { API, api, friendlyError, type ProjectDetail, type ServerConfig, type Snapshot, type Version } from "@/lib/api";
 import { useRun } from "@/lib/useRun";
 
-const TABS = ["Live", "Preview", "Code", "Design", "Tests", "Quality"] as const;
-type Tab = (typeof TABS)[number];
+type Tab = "Live" | "Preview" | "Code" | "Design" | "Tests" | "Quality" | "Summary";
+type View = "simple" | "engineer";
+// Simple view is for anyone; Engineer view adds the code, the tests and every fix, as they are.
+const TABS: Record<View, Tab[]> = {
+  simple: ["Preview", "Design", "Summary"],
+  engineer: ["Live", "Preview", "Code", "Design", "Tests", "Quality"],
+};
+const TAB_LABEL: Record<View, Partial<Record<Tab, string>>> = {
+  simple: { Preview: "App", Summary: "What happened" },
+  engineer: { Live: "Live code", Preview: "App" },
+};
+const VIEW_KEY = "vibestack-view";
 
-export function Workspace({ projectId, onHome }: { projectId: string; onHome: () => void }) {
+// Display preferences, kept in this browser. (The workspace only renders in the browser, never on a server.)
+function readPref(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writePref(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
+
+export function Workspace({ projectId, onHome, config }: { projectId: string; onHome: () => void; config: ServerConfig | null }) {
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [chosenTab, setChosenTab] = useState<Tab>("Preview");
   const [leftReview, setLeftReview] = useState<string | null>(null);
+  const [view, setViewState] = useState<View>(() => (readPref(VIEW_KEY) === "engineer" ? "engineer" : "simple"));
+  const [celebrate, setCelebrate] = useState<string | null>(null); // the run that just finished successfully
+  const setView = (v: View) => {
+    setViewState(v);
+    writePref(VIEW_KEY, v);
+  };
 
   const load = useCallback(async () => {
     const p = await api.project(projectId);
@@ -34,15 +67,17 @@ export function Workspace({ projectId, onHome }: { projectId: string; onHome: ()
       const p = await load();
       const latest = p.versions[p.versions.length - 1];
       setSelected((s) => s ?? (latest?.status === "running" ? latest.run_id : p.current_run_id ?? latest?.run_id ?? null));
-      if (latest?.status === "running") setChosenTab("Live");  // watch the agents write
+      if (latest?.status === "running") setChosenTab(readPref(VIEW_KEY) === "engineer" ? "Live" : "Preview");
     })();
   }, [load]);
 
   const running = project?.versions.find((v) => v.status === "running") ?? null;
   const live = useRun(running?.run_id ?? null, async () => {
     const p = await load();
-    setSelected(p.versions[p.versions.length - 1]?.run_id ?? null);
+    const latest = p.versions[p.versions.length - 1];
+    setSelected(latest?.run_id ?? null);
     setChosenTab("Preview");
+    if (latest?.status === "succeeded") setCelebrate(latest.run_id);
   });
   const shown = useRun(selected === running?.run_id ? null : selected);
   const snap = selected === running?.run_id ? live.snap : shown.snap;
@@ -51,7 +86,8 @@ export function Workspace({ projectId, onHome }: { projectId: string; onHome: ()
   const stopping = !!running && (stopRequested === running.run_id ||
     live.events.some((e) => e.type === "status" && e.status === "stopping"));
   // While the build waits for the user's approval, open the design, unless they picked another tab since.
-  const tab = reviewing && leftReview !== running?.run_id ? "Design" : chosenTab;
+  const wanted = reviewing && leftReview !== running?.run_id ? "Design" : chosenTab;
+  const tab: Tab = TABS[view].includes(wanted) ? wanted : "Preview";
   const setTab = (t: Tab) => {
     setChosenTab(t);
     if (reviewing) setLeftReview(running?.run_id ?? null);
@@ -59,7 +95,7 @@ export function Workspace({ projectId, onHome }: { projectId: string; onHome: ()
 
   async function send(prompt: string, mode: "edit" | "fix" = "edit") {
     const { run_id } = await api.message(projectId, prompt, mode);
-    setTab("Live");
+    setTab(view === "engineer" ? "Live" : "Preview");
     await load();
     setSelected(run_id);
   }
@@ -82,21 +118,32 @@ export function Workspace({ projectId, onHome }: { projectId: string; onHome: ()
         onHome={onHome}
         liveSteps={running ? deriveSteps(live.events, live.snap) : null}
         selectedSnap={snap}
+        plain={view === "simple"}
       />
+      <Tour steps={WORKSPACE_TOUR} />
       <section className="flex min-h-0 flex-col border-l border-ink-800 bg-ink-900/40">
-        <div className="flex items-center gap-1 border-b border-ink-800 px-3">
-          {TABS.map((t) => (
+        <div data-tour="tabs" className="flex flex-wrap items-center gap-1 border-b border-ink-800 px-3">
+          {TABS[view].map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
               className={`-mb-px border-b-2 px-3 py-3 text-sm ${tab === t ? "border-signal-400 font-medium text-ink-50" : "border-transparent text-ink-400 hover:text-ink-100"}`}
             >
-              {t}
+              {TAB_LABEL[view][t] ?? t}
               {t === "Design" && reviewing && <span className="ml-1.5 inline-block h-2 w-2 animate-pulse rounded-full bg-signal-400" aria-label="waiting for your approval" />}
               {t === "Quality" && (snap?.bugs?.length ?? 0) > 0 && <span className="ml-1.5 rounded-full bg-signal-400/20 px-1.5 text-xs text-signal-300">{snap?.bugs?.length}</span>}
             </button>
           ))}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2 py-1.5">
+            <div role="radiogroup" aria-label="How much detail" className="flex rounded-lg bg-ink-950 p-0.5 text-xs"
+              title="Simple view is for anyone. Engineer view adds the generated code, the test results and every fix.">
+              {(["simple", "engineer"] as const).map((v) => (
+                <button key={v} role="radio" aria-checked={view === v} onClick={() => setView(v)}
+                  className={`rounded-md px-2.5 py-1 ${view === v ? "bg-ink-700 font-medium text-ink-50" : "text-ink-400 hover:text-ink-100"}`}>
+                  {v === "simple" ? "Simple view" : "Engineer view"}
+                </button>
+              ))}
+            </div>
             {running && (
               <button
                 disabled={stopping}
@@ -123,7 +170,15 @@ export function Workspace({ projectId, onHome }: { projectId: string; onHome: ()
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
-          {tab === "Preview" && <PreviewPane runId={selected} snap={snap} />}
+          {tab === "Preview" && (
+            <PreviewPane
+              runId={selected}
+              snap={snap}
+              demo={config?.demo_login}
+              celebrate={celebrate === selected}
+              onCelebrated={() => setCelebrate(null)}
+            />
+          )}
           {tab === "Live" && (
             <div className="flex h-full min-h-0 flex-col">
               {selected === running?.run_id && (
@@ -141,14 +196,15 @@ export function Workspace({ projectId, onHome }: { projectId: string; onHome: ()
             </div>
           )}
           <div className={tab === "Preview" || tab === "Live" ? "hidden" : "p-5"}>
+            {tab === "Summary" && <WhatHappened snap={snap} onEngineer={() => { setView("engineer"); setChosenTab("Quality"); }} />}
             {tab === "Code" && selected && <Files runId={selected} files={snap?.files ?? []} version={snap?.ledger?.length ?? 0} />}
             {tab === "Design" &&
               (reviewing && snap?.spec && selected ? (
-                <DesignReview key={JSON.stringify(snap.spec)} runId={selected} spec={snap.spec} onSent={() => { live.refresh(); setTab("Live"); }} />
+                <DesignReview key={JSON.stringify(snap.spec)} runId={selected} spec={snap.spec} onSent={() => { live.refresh(); setTab(view === "engineer" ? "Live" : "Preview"); }} />
               ) : snap?.spec ? (
                 <Architecture spec={snap.spec} plan={snap.file_plan} plugins={snap.plugin_choices} />
               ) : (
-                <Empty text="The Architect's design appears here." />
+                <Empty text="The plan for your app (its data, rules and who may do what) appears here as soon as the designer agent finishes it." />
               ))}
             {tab === "Tests" && (
               <div className="space-y-4">
@@ -174,7 +230,7 @@ export function Workspace({ projectId, onHome }: { projectId: string; onHome: ()
 // ---------------------------------------------------------------------------- the conversation
 
 function ChatPanel({
-  project, selected, onSelect, onSend, onRestore, onHome, liveSteps, selectedSnap,
+  project, selected, onSelect, onSend, onRestore, onHome, liveSteps, selectedSnap, plain,
 }: {
   project: ProjectDetail;
   selected: string | null;
@@ -184,6 +240,7 @@ function ChatPanel({
   onHome: () => void;
   liveSteps: ReturnType<typeof deriveSteps> | null;
   selectedSnap: Snapshot | null;
+  plain: boolean;
 }) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -204,7 +261,7 @@ function ChatPanel({
       await onSend(prompt, mode);
       setText("");
     } catch (err) {
-      setError((err as Error).message.replace(/^\d+: /, ""));
+      setError(friendlyError(err));
     }
   }
 
@@ -214,7 +271,7 @@ function ChatPanel({
   }
 
   return (
-    <aside className="flex min-h-0 flex-col bg-ink-950">
+    <aside data-tour="chat" className="flex min-h-0 flex-col bg-ink-950">
       <div className="flex items-center gap-2 border-b border-ink-800 px-4 py-3">
         <button onClick={onHome} className="text-sm text-ink-400 hover:text-ink-50" aria-label="All projects">All projects</button>
         <span className="text-ink-600">/</span>
@@ -232,11 +289,12 @@ function ChatPanel({
             snap={v.run_id === selected ? selectedSnap : null}
             onSelect={() => onSelect(v.run_id)}
             onRestore={() => onRestore(v.run_id)}
+            plain={plain}
           />
         ))}
         <div ref={end} />
       </div>
-      <form onSubmit={submit} className="border-t border-ink-800 p-3">
+      <form data-tour="composer" onSubmit={submit} className="border-t border-ink-800 p-3">
         {lastFailed && (
           <div className="mb-2 flex flex-wrap gap-2">
             <button
@@ -326,7 +384,7 @@ function ProjectRules({ project }: { project: ProjectDetail }) {
 }
 
 function Message({
-  version, isCurrent, isSelected, steps, snap, onSelect, onRestore,
+  version, isCurrent, isSelected, steps, snap, onSelect, onRestore, plain,
 }: {
   version: Version;
   isCurrent: boolean;
@@ -335,6 +393,7 @@ function Message({
   snap: Snapshot | null;
   onSelect: () => void;
   onRestore: () => void;
+  plain: boolean;
 }) {
   const seconds = version.finished_at ? version.finished_at - version.created_at : null;
   const changes = snap?.changes;
@@ -371,9 +430,13 @@ function Message({
           </div>
         )}
         {snap && isSelected && <BuildMeter snap={snap} startedAt={version.created_at} finishedAt={version.finished_at} />}
+        {snap && isSelected && version.status !== "running" && <BuildTimeBreakdown timings={snap.timings} />}
+        {snap?.options?.fast && isSelected && (
+          <p className="mt-1 text-[11px] text-ink-500" title="Guest builds use the quick AI model for every step, so they finish sooner.">Fast mode (guest)</p>
+        )}
         {steps && (
           <div className="mt-3">
-            <AgentSteps steps={steps} compact={version.status !== "running"} />
+            <AgentSteps steps={steps} compact={version.status !== "running"} plain={plain} />
           </div>
         )}
         {!steps && (
@@ -402,7 +465,7 @@ function FailureSummary({ snap }: { snap: Snapshot }) {
       )}
       {snap.validation?.log && (
         <details className="mt-1">
-          <summary className="cursor-pointer text-xs text-ink-400 hover:text-ink-100">Details</summary>
+          <summary className="cursor-pointer text-xs text-ink-400 hover:text-ink-100">Technical details</summary>
           <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-ink-400">{snap.validation.log.slice(-2000)}</pre>
         </details>
       )}
@@ -411,13 +474,104 @@ function FailureSummary({ snap }: { snap: Snapshot }) {
   );
 }
 
+// ---------------------------------------------------------------------------- what happened (plain words)
+
+const FOUND_BY_PLAIN: Record<string, string> = {
+  "static checker": "the safety scan",
+  "contract tests": "the standard tests",
+  "edge-case tests": "the tricky-case tests",
+  "rule tests": "the business-rule tests",
+  "frontend check": "the screen-to-server check",
+};
+
+/** The build explained for someone who does not read code. */
+function WhatHappened({ snap, onEngineer }: { snap: Snapshot | null; onEngineer: () => void }) {
+  if (!snap?.spec) return <Empty text="A plain-English summary of the build appears here once the agents have a design." />;
+  const spec = snap.spec;
+  const bugs = snap.bugs ?? [];
+  const fixed = bugs.filter((b) => b.fixed).length;
+  const ok = snap.status === "succeeded";
+  const running = snap.status === "running" || snap.status === "awaiting_approval";
+  const rules = (spec.actions ?? []).length;
+  const card = "rounded-2xl border border-ink-800 bg-ink-900/60 p-5";
+  return (
+    <div className="mx-auto max-w-3xl space-y-4">
+      <div className={card}>
+        <p className="font-display text-xl font-bold text-ink-50">
+          {running ? "The agents are building your app…" : ok ? "Your app was built and every test passed." : "The agents could not finish this version."}
+        </p>
+        <p className="mt-1 text-sm text-ink-300">
+          {spec.description || `An app called ${spec.project_name.replace(/_/g, " ")}.`}
+        </p>
+        {!running && !ok && snap.stop_reason && <p className="mt-2 text-sm text-ink-300">{explainStop(snap.stop_reason, snap.error_class) || snap.stop_reason}</p>}
+      </div>
+
+      <div className={card}>
+        <p className="font-medium text-ink-50">What the agents built</p>
+        <ul className="mt-2 space-y-1.5 text-sm text-ink-300">
+          <li>
+            <span className="text-ink-100">{spec.entities.length} kinds of data</span>: {spec.entities.map((e) => e.name.replace(/(?<=[a-z])(?=[A-Z])/g, " ")).join(", ")}.
+          </li>
+          {rules > 0 && <li><span className="text-ink-100">{rules} business rule{rules === 1 ? "" : "s"}</span>, such as “{((spec.actions ?? [])[0].description || (spec.actions ?? [])[0].name.replace(/_/g, " ")).replace(/\.$/, "")}”.</li>}
+          {spec.auth !== false && <li><span className="text-ink-100">Logins and permissions</span>: users only change what they are allowed to.</li>}
+          {(spec.roles ?? []).length > 0 && <li><span className="text-ink-100">User types</span>: {(spec.roles ?? []).map((r) => r.name.replace(/_/g, " ")).join(", ")}.</li>}
+          <li><span className="text-ink-100">A full web app</span>: screens, a database with sample data, automatic tests and a deployable package.</li>
+        </ul>
+      </div>
+
+      <div className={card}>
+        <p className="font-medium text-ink-50">How it was checked</p>
+        <p className="mt-1 text-sm text-ink-300">
+          The app was started in a locked-down sandbox and tried the way a user would: creating records, breaking the rules on purpose, and
+          trying to read other people’s data.
+        </p>
+        <p className="mt-3 text-sm text-ink-300">
+          {bugs.length === 0
+            ? running ? "No problems found so far." : "No problems were found: it worked on the first try."
+            : `The agents found ${bugs.length} problem${bugs.length === 1 ? "" : "s"} on their own and fixed ${fixed}, with no human help.`}
+        </p>
+        {bugs.length > 0 && (
+          <ul className="mt-2 space-y-1 text-sm">
+            {bugs.slice(0, 6).map((b) => (
+              <li key={b.id} className="flex gap-2 text-ink-300">
+                <span className={b.fixed ? "text-emerald-300" : "text-rose-300"}>{b.fixed ? "✓ fixed" : "• open"}</span>
+                <span>caught by {FOUND_BY_PLAIN[b.found_by] ?? b.found_by}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <BuildTimeBreakdown timings={snap.timings} />
+      </div>
+
+      <button onClick={onEngineer} className="text-sm text-signal-300 hover:text-signal-200">
+        See the code, the test results and every fix in Engineer view →
+      </button>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------- the live app
 
-function PreviewPane({ runId, snap }: { runId: string | null; snap: Snapshot | null }) {
+const GUIDE_KEY = "vibestack-guide-hidden";
+
+function PreviewPane({
+  runId, snap, demo, celebrate, onCelebrated,
+}: {
+  runId: string | null;
+  snap: Snapshot | null;
+  demo?: { email: string; password: string };
+  celebrate: boolean;
+  onCelebrated: () => void;
+}) {
   const [base, setBase] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mobile, setMobile] = useState(false);
   const [reload, setReload] = useState(0);
+  const [guide, setGuideState] = useState(() => readPref(GUIDE_KEY) !== "1");
+  const setGuide = (open: boolean) => {
+    setGuideState(open);
+    writePref(GUIDE_KEY, open ? "0" : "1");
+  };
   const ready = snap?.status === "succeeded" && snap.run_id === runId;
   // While the agents work (or after a failed build), the verified template build runs as a draft.
   const draft = !ready && !!snap?.has_draft && snap.run_id === runId;
@@ -432,7 +586,7 @@ function PreviewPane({ runId, snap }: { runId: string | null; snap: Snapshot | n
         const info = status.running ? status : await api.startPreview(runId, draft);
         if (!cancelled) setBase(info.base);
       } catch (e) {
-        if (!cancelled) setError((e as Error).message);
+        if (!cancelled) setError(friendlyError(e));
       }
     })();
     return () => {
@@ -441,24 +595,37 @@ function PreviewPane({ runId, snap }: { runId: string | null; snap: Snapshot | n
     };
   }, [ready, draft, runId, reload]);
 
-  if (!snap || (snap.status === "running" && !draft))
+  if (!snap || (snap.status === "running" && !draft) || snap.status === "awaiting_approval")
     return (
-      <div className="grid h-full place-items-center p-8 text-center">
-        <div>
-          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-2 border-ink-700 border-t-signal-400" />
-          <p className="font-display text-lg text-ink-100">Your app is being designed</p>
-          <p className="mt-1 text-sm text-ink-400">A first draft opens here in about a minute.</p>
+      <div className="h-full overflow-y-auto p-6">
+        <div className="mx-auto grid max-w-4xl gap-8 md:grid-cols-[1fr_1.2fr]">
+          <div className="pt-6 text-center md:text-left">
+            <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-2 border-ink-700 border-t-signal-400 md:mx-0" />
+            <p className="font-display text-xl text-ink-100">
+              {snap?.status === "awaiting_approval" ? "Waiting for you to approve the design" : "Your app is being designed"}
+            </p>
+            <p className="mt-1 text-sm text-ink-400">
+              {snap?.status === "awaiting_approval"
+                ? "Open the Design tab, check the plan, and press “Approve and build”."
+                : "A first draft opens here in about a minute. Follow the agents on the left."}
+            </p>
+          </div>
+          {snap?.spec && (
+            <div className="rounded-2xl border border-ink-800 bg-ink-900/70 p-5">
+              <AppGuide spec={snap.spec} demo={demo} phase="building" />
+            </div>
+          )}
         </div>
       </div>
     );
   if (!ready && !draft)
-    return <div className="p-8"><Empty text={`This version did not pass validation${snap.stop_reason ? ` (${snap.stop_reason})` : ""}. See Quality for what the agents tried, or press Keep fixing.`} /></div>;
+    return <div className="p-8"><Empty text={`This version did not pass its tests${snap.stop_reason ? ` (${snap.stop_reason})` : ""}. Press Keep fixing in the chat to let the agents continue, or describe a change.`} /></div>;
 
   const url = base ? `${API}${base}/` : null;
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2 border-b border-ink-800 px-3 py-2">
-        <button onClick={() => setReload((n) => n + 1)} className="rounded-md px-2 py-1 text-sm text-ink-300 hover:bg-ink-800 hover:text-ink-50" title="Restart the app">
+      <div className="flex flex-wrap items-center gap-2 border-b border-ink-800 px-3 py-2">
+        <button onClick={() => setReload((n) => n + 1)} className="rounded-md px-2 py-1 text-sm text-ink-300 hover:bg-ink-800 hover:text-ink-50" title="Start the app again, with the original sample data">
           Restart
         </button>
         <div className="min-w-0 flex-1 truncate rounded-md bg-ink-950 px-3 py-1.5 font-mono text-xs text-ink-300">
@@ -470,28 +637,55 @@ function PreviewPane({ runId, snap }: { runId: string | null; snap: Snapshot | n
               className={`rounded px-2 py-1 ${mobile === value ? "bg-ink-700 text-ink-50" : "text-ink-400"}`}>{label as string}</button>
           ))}
         </div>
+        <button onClick={() => setGuide(!guide)} aria-pressed={guide}
+          className={`rounded-md px-2.5 py-1.5 text-xs ${guide ? "bg-ink-700 text-ink-50" : "text-ink-300 hover:bg-ink-800 hover:text-ink-50"}`}>
+          How to use
+        </button>
         {url && (
           <a href={url} target="_blank" rel="noreferrer" className="rounded-md bg-signal-400 px-3 py-1.5 text-xs font-semibold text-ink-950 hover:bg-signal-300">
             Open in new tab
           </a>
         )}
       </div>
+      {celebrate && ready && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-emerald-400/30 bg-emerald-500/10 px-4 py-2.5 text-sm">
+          <span className="font-semibold text-emerald-200">Your app is ready and every test passed.</span>
+          {demo && (
+            <span className="text-ink-200">
+              Log in as <code className="text-ink-50">{demo.email}</code> / <code className="text-ink-50">{demo.password}</code>
+            </span>
+          )}
+          <button onClick={() => { setGuide(true); onCelebrated(); }} className="ml-auto text-emerald-200 underline hover:text-emerald-100">
+            Show me what to try
+          </button>
+          <button onClick={onCelebrated} className="text-ink-400 hover:text-ink-100" aria-label="Dismiss">✕</button>
+        </div>
+      )}
       {draft && (
         <p className="border-b border-ink-800 bg-signal-400/10 px-4 py-2 text-sm text-signal-200">
           {snap.status === "running"
-            ? "Draft: every screen already works. The agents are still writing and testing the business rules (custom actions)."
-            : `Draft of a version that did not pass validation${snap.stop_reason ? ` (${snap.stop_reason})` : ""}: screens work, custom actions do not yet.`}
+            ? "Early draft: every screen already works. The agents are still writing and testing the business rules."
+            : `Draft of a version that did not pass its tests${snap.stop_reason ? ` (${snap.stop_reason})` : ""}: the screens work, some business rules do not yet.`}
         </p>
       )}
-      {error && <pre className="m-4 whitespace-pre-wrap rounded-lg bg-rose-500/10 p-3 font-mono text-xs text-rose-300">{error}</pre>}
-      <div className="flex min-h-0 flex-1 justify-center bg-ink-950 p-3">
-        {url && (
-          <iframe
-            key={url}
-            src={url}
-            title="Your generated app"
-            className={`h-full rounded-lg border border-ink-800 bg-white ${mobile ? "w-[390px]" : "w-full"}`}
-          />
+      {error && <p className="m-4 whitespace-pre-wrap rounded-lg bg-rose-500/10 p-3 text-sm text-rose-300">The app could not start: {error}. Press Restart to try again.</p>}
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 justify-center bg-ink-950 p-3">
+          {url ? (
+            <iframe
+              key={url}
+              src={url}
+              title="Your generated app"
+              className={`h-full rounded-lg border border-ink-800 bg-white ${mobile ? "w-[390px]" : "w-full"}`}
+            />
+          ) : !error && (
+            <div className="grid place-items-center text-sm text-ink-400">Starting the app… (a few seconds)</div>
+          )}
+        </div>
+        {guide && (
+          <aside className="w-80 shrink-0 overflow-y-auto border-l border-ink-800 bg-ink-900/80 p-4 max-md:hidden">
+            <AppGuide spec={snap.spec} demo={demo} phase="ready" onClose={() => setGuide(false)} />
+          </aside>
         )}
       </div>
     </div>

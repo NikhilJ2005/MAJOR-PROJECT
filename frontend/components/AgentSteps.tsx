@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { LedgerEntry, RunEvent, Snapshot } from "@/lib/api";
+import type { LedgerEntry, RunEvent, Snapshot, Timing } from "@/lib/api";
+import { AGENT_PLAIN, STAGE_LABEL, STAGE_OF } from "@/lib/glossary";
 
 export type StepState = "idle" | "active" | "done" | "failed";
 type Step = { id: string; name: string; job: string; state: StepState; detail?: string; live?: string; seconds?: number; count?: number };
@@ -140,8 +141,46 @@ const DOT: Record<StepState, string> = {
   failed: "border-rose-400 bg-rose-400",
 };
 
-/** The blueprint line: one station per agent. */
-export function AgentSteps({ steps, compact }: { steps: Step[]; compact?: boolean }) {
+const STAGE_COLOR: Record<string, string> = {
+  design: "bg-sky-400",
+  code: "bg-violet-400",
+  test: "bg-emerald-400",
+  repair: "bg-signal-400",
+  package: "bg-ink-400",
+};
+
+/** Where the build's time went: one coloured bar, a segment per stage (from the agents' own timings). */
+export function BuildTimeBreakdown({ timings }: { timings?: Timing[] }) {
+  if (!timings?.length) return null;
+  const totals: Record<string, number> = {};
+  for (const t of timings) {
+    const stage = STAGE_OF[t.node];
+    if (stage) totals[stage] = (totals[stage] ?? 0) + t.seconds;
+  }
+  const stages = Object.keys(STAGE_LABEL).filter((s) => (totals[s] ?? 0) >= 0.05);
+  const sum = stages.reduce((a, s) => a + totals[s], 0);
+  if (sum <= 0) return null;
+  return (
+    <div className="mt-2" aria-label="Where the build time went">
+      <div className="flex h-1.5 overflow-hidden rounded-full bg-ink-800">
+        {stages.map((s) => (
+          <span key={s} className={STAGE_COLOR[s]} style={{ width: `${(totals[s] / sum) * 100}%` }} title={`${STAGE_LABEL[s]}: ${fmt(totals[s])}`} />
+        ))}
+      </div>
+      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-ink-400">
+        {stages.map((s) => (
+          <span key={s} className="flex items-center gap-1">
+            <span className={`h-1.5 w-1.5 rounded-full ${STAGE_COLOR[s]}`} />
+            {STAGE_LABEL[s]} {fmt(totals[s])}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The blueprint line: one station per agent. `plain` describes each agent in everyday words. */
+export function AgentSteps({ steps, compact, plain }: { steps: Step[]; compact?: boolean; plain?: boolean }) {
   const shown = steps.filter((s) => !compact || s.state !== "idle");
   return (
     <ol className="relative ml-1.5 border-l border-dashed border-ink-600">
@@ -150,11 +189,14 @@ export function AgentSteps({ steps, compact }: { steps: Step[]; compact?: boolea
           <span className={`absolute -left-[6px] top-1.5 h-[11px] w-[11px] rounded-full border-2 ${DOT[s.state]} ${s.state === "active" ? "animate-pulse" : ""}`} />
           <div className="flex items-baseline gap-2">
             <span className={`text-sm font-medium ${s.state === "idle" ? "text-ink-500" : "text-ink-100"}`}>{s.name}</span>
+            {AGENT_PLAIN[s.id] && <span className="text-xs text-ink-500">{AGENT_PLAIN[s.id].role}</span>}
             {s.id === "reflect" && (s.count ?? 0) > 0 && <span className="text-xs text-signal-300">{s.count} repair{s.count === 1 ? "" : "s"}</span>}
             {s.seconds != null && s.state !== "active" && s.seconds > 0.05 && <span className="text-xs text-ink-500">{s.seconds.toFixed(1)}s</span>}
           </div>
           <p className={`text-xs leading-5 ${s.state === "failed" ? "text-rose-300" : "text-ink-400"}`}>
-            {s.state === "active" ? s.live ?? `Working: ${s.job}…` : s.detail ?? s.job}
+            {s.state === "active"
+              ? s.live ?? `Working: ${plain ? AGENT_PLAIN[s.id]?.plain ?? s.job : s.job}…`
+              : plain && s.state === "idle" ? AGENT_PLAIN[s.id]?.plain ?? s.job : s.detail ?? s.job}
           </p>
         </li>
       ))}

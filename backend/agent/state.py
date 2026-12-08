@@ -615,6 +615,7 @@ class Options(TypedDict, total=False):
     resume: bool  # "keep fixing": validate and heal the given files, skipping design and code generation
     instructions: str  # project rules from the user: every agent follows them
     review_design: bool  # wait for the user to approve (or edit) the design before any code is written
+    fast: bool  # guest builds: the quick model does every job and healing gives up sooner (see nodes.model)
 
 
 class AgentState(TypedDict, total=False):
@@ -645,6 +646,7 @@ class AgentState(TypedDict, total=False):
     error_class: str
     ledger: Annotated[list[LedgerEntry], operator.add]
     usage: Annotated[dict[str, Any], merge_usage]
+    timings: Annotated[list[dict[str, Any]], operator.add]  # {node, seconds} per agent step (graph.timed)
     status: str
     artifact_path: str
     report: str

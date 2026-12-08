@@ -2,7 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { PromptBuilder } from "@/components/PromptBuilder";
-import { api, type Blueprint, type Project, type ServerConfig } from "@/lib/api";
+import { api, friendlyError, type Blueprint, type Project, type ServerConfig } from "@/lib/api";
+
+const HOW: [string, string, string][] = [
+  ["✍️", "You describe it", "in plain English, or pick a ready-made app"],
+  ["📐", "AI designs it", "the data, the rules and who may do what"],
+  ["🧪", "AI codes and tests it", "and fixes its own bugs, with no human help"],
+  ["🚀", "You use it", "a live app with sample data, right in the page"],
+];
 
 const EXAMPLES: [string, string][] = [
   ["Shop with checkout", "An online shop. Admins manage products with a price and stock. Customers sign up and place orders made of order items. Checking out an order reduces stock for every item, fails with 409 if any product has too little stock, and marks the order paid. Customers only ever see their own orders."],
@@ -40,12 +47,14 @@ export function StatusDot({ status }: { status?: string | null }) {
 export function Home({
   config,
   projects,
+  guest,
   onCreate,
   onBlueprint,
   onOpen,
 }: {
   config: ServerConfig | null;
   projects: Project[];
+  guest?: boolean;
   onCreate: (prompt: string, stack: string, plugins: string[], pluginsOff: string[]) => Promise<void>;
   onBlueprint: (id: string, prompt: string, stack: string) => Promise<void>;
   onOpen: (id: string) => void;
@@ -79,7 +88,18 @@ export function Home({
     try {
       await onCreate(prompt.trim(), stack, forced("on"), forced("off"));
     } catch (err) {
-      setError((err as Error).message.replace(/^\d+: /, ""));
+      setError(friendlyError(err));
+      setBusy(false);
+    }
+  }
+
+  async function blueprint(b: Blueprint) {
+    setBusy(true);
+    setError(null);
+    try {
+      await onBlueprint(b.id, b.prompt, stack);
+    } catch (err) {
+      setError(friendlyError(err));
       setBusy(false);
     }
   }
@@ -91,8 +111,49 @@ export function Home({
           Describe an app. Watch it get built, tested and fixed.
         </h1>
         <p className="mt-4 max-w-2xl text-lg text-ink-300">
-          Eight agents turn your words into a working web app with a FastAPI, Flask or Django backend. They find their own bugs and repair them before you see it.
+          Eight AI agents turn your words into a working web app, with a database, logins and automatic tests. They find their own bugs and repair them before you see it.
         </p>
+        <ol className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="How it works">
+          {HOW.map(([icon, title, text], i) => (
+            <li key={title} className="flex gap-3 rounded-xl border border-ink-800 bg-ink-900/60 p-3">
+              <span className="text-xl" aria-hidden>{icon}</span>
+              <span>
+                <span className="block text-sm font-medium text-ink-50">{i + 1}. {title}</span>
+                <span className="block text-xs text-ink-400">{text}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+        {guest && (
+          <p className="mt-6 rounded-xl border border-signal-400/30 bg-signal-400/10 px-4 py-3 text-sm text-ink-200">
+            You are a <span className="font-semibold text-signal-200">guest</span>: your builds use the fast AI model
+            {config?.guest_runs_per_day ? `, up to ${config.guest_runs_per_day} a day` : ""}. The quickest way to see everything is a ready-made app below:
+            it is ready in about a minute.
+          </p>
+        )}
+        {blueprints.length > 0 && (
+          <div className="mt-8">
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <h2 className="font-display text-lg text-ink-50">New here? Start with a ready-made app</h2>
+              <span className="text-sm text-ink-400">Ready in about a minute, with sample data and every test passing.</span>
+            </div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {blueprints.map((b) => (
+                <button
+                  key={b.id}
+                  disabled={busy}
+                  onClick={() => blueprint(b)}
+                  className="rounded-xl border border-ink-700 bg-ink-900/80 p-4 text-left hover:border-signal-400 disabled:opacity-50"
+                >
+                  <span className="block font-medium text-ink-50">{b.title}</span>
+                  <span className="mt-1 block text-sm text-ink-400">{b.summary}</span>
+                  <span className="mt-2 block text-xs text-signal-300">{b.entities} kinds of data · {b.actions} business rules · ~1 minute →</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <h2 className="mt-10 font-display text-lg text-ink-50">Or describe your own app</h2>
         <form onSubmit={submit} className="mt-8 rounded-2xl border border-ink-600 bg-ink-900/95 p-3 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.8)] focus-within:border-signal-400">
           <label htmlFor="prompt" className="sr-only">Describe your app</label>
           <textarea
@@ -107,6 +168,13 @@ export function Home({
             className="w-full resize-none bg-transparent px-2 py-1.5 text-base leading-relaxed text-ink-50 outline-none placeholder:text-ink-500"
           />
           <div className="flex flex-wrap items-center gap-2 border-t border-ink-700 pt-3">
+            <details className="group">
+              <summary className="cursor-pointer list-none rounded-lg px-3 py-1.5 text-sm text-ink-400 hover:bg-ink-800 hover:text-ink-50">
+                <span className="group-open:hidden">Advanced options ▸</span>
+                <span className="hidden group-open:inline">Advanced options ▾</span>
+              </summary>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-ink-500">Server framework:</span>
             <div role="radiogroup" aria-label="Backend framework" className="flex rounded-lg bg-ink-950 p-0.5">
               {(config?.stacks ?? [{ name: "fastapi", label: "FastAPI" }, { name: "flask", label: "Flask" }, { name: "django", label: "Django" }]).map((s) => (
                 <button
@@ -145,6 +213,8 @@ export function Home({
                 </div>
               </details>
             )}
+              </div>
+            </details>
             <button
               disabled={busy || prompt.trim().length < 10}
               className="ml-auto rounded-lg bg-signal-400 px-5 py-2 font-semibold text-ink-950 hover:bg-signal-300 disabled:cursor-not-allowed disabled:opacity-40"
@@ -154,37 +224,6 @@ export function Home({
           </div>
         </form>
         {error && <p className="mt-3 text-sm text-rose-300">{error}</p>}
-        {blueprints.length > 0 && (
-          <div className="mt-8">
-            <div className="flex items-baseline gap-3">
-              <h2 className="font-display text-lg text-ink-50">Verified blueprints</h2>
-              <span className="text-sm text-ink-400">Complex apps with demo data that build in under a minute, every test passing first time.</span>
-            </div>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {blueprints.map((b) => (
-                <button
-                  key={b.id}
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    setError(null);
-                    try {
-                      await onBlueprint(b.id, b.prompt, stack);
-                    } catch (err) {
-                      setError((err as Error).message.replace(/^\d+: /, ""));
-                      setBusy(false);
-                    }
-                  }}
-                  className="rounded-xl border border-ink-700 bg-ink-900/80 p-4 text-left hover:border-signal-400 disabled:opacity-50"
-                >
-                  <span className="block font-medium text-ink-50">{b.title}</span>
-                  <span className="mt-1 block text-sm text-ink-400">{b.summary}</span>
-                  <span className="mt-2 block text-xs text-signal-300">{b.entities} tables · {b.actions} actions · build with {stack}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
         {guided && <PromptBuilder onClose={() => setGuided(false)} onUse={(text) => { setPrompt(text); setGuided(false); }} />}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button onClick={() => setGuided(true)} className="rounded-full bg-signal-400/15 px-3 py-1 text-sm font-medium text-signal-200 hover:bg-signal-400/25">
@@ -206,7 +245,7 @@ export function Home({
       <section className="mt-12">
         <h2 className="font-display text-xl font-bold text-ink-50">Your projects</h2>
         {projects.length === 0 ? (
-          <p className="mt-3 text-ink-400">Nothing yet. Describe your first app above and it will appear here.</p>
+          <p className="mt-3 text-ink-400">Nothing yet. Pick a ready-made app or describe your own above, and it will appear here.</p>
         ) : (
           <ul className="mt-4 divide-y divide-ink-800 overflow-hidden rounded-2xl border border-ink-800">
             {projects.map((p) => (

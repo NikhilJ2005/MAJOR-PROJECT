@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import os
+import secrets
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -26,6 +27,7 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from agent import blueprints, plugins, storage
+from agent.codegen import DEMO_EMAIL, DEMO_PASSWORD
 from agent.config import settings
 from agent.stacks import STACKS
 from agent.state import ProjectSpec
@@ -112,7 +114,15 @@ def current_user(authorization: str | None = Header(default=None), token: str | 
     if user is None:
         raise HTTPException(status_code=401, detail="please log in", headers={"WWW-Authenticate": "Bearer"})
     user["is_admin"] = user["email"] in settings.admin_emails
+    user["is_guest"] = is_guest(user)
     return user
+
+
+GUEST_DOMAIN = "guest.vibestack.dev"  # one-click guest accounts: guest-<random>@guest.vibestack.dev
+
+
+def is_guest(user: dict[str, Any]) -> bool:
+    return str(user.get("email", "")).endswith("@" + GUEST_DOMAIN)
 
 
 CurrentUser = Annotated[dict[str, Any], Depends(current_user)]
@@ -148,6 +158,31 @@ def register(body: Credentials, request: Request) -> dict[str, Any]:
     return {"token": create_token(user_id), "email": email}
 
 
+@app.post("/api/auth/guest", status_code=201)
+def guest(request: Request) -> dict[str, Any]:
+    """One click, no sign-up: a private throwaway account, for visitors who just want to look around.
+
+    It needs no invite code. The guest also gets a showcase project: a verified blueprint that builds in
+    about a minute, so there is a finished app to open without writing a prompt or waiting on a model.
+    """
+    check_auth_rate(request)
+    if not settings.guest_enabled:
+        raise HTTPException(status_code=403, detail="guest access is turned off on this server")
+    email = f"guest-{secrets.token_hex(4)}@{GUEST_DOMAIN}"
+    user_id = store.add_user(email, hash_password(secrets.token_urlsafe(32)))  # nobody knows the password
+    result: dict[str, Any] = {"token": create_token(user_id), "email": email, "guest": True, "project_id": None}
+    bp = blueprints.get(settings.guest_showcase_blueprint) if settings.guest_showcase_blueprint else None
+    if bp is not None:
+        user = {"id": user_id, "email": email, "is_admin": False, "is_guest": True}
+        try:
+            run_id = start_run(user, bp["prompt"], {"stack": "fastapi", "review_design": False, "auto_plugins": True},
+                               spec={**bp["spec"], "stack": "fastapi"})
+            result["project_id"] = store.run(run_id)["project_id"]
+        except HTTPException as exc:  # every builder busy: the guest still gets in, just without the showcase
+            log.warning("no showcase build for a new guest: %s", exc.detail)
+    return result
+
+
 @app.post("/api/auth/login")
 def login(body: Credentials, request: Request) -> dict[str, Any]:
     check_auth_rate(request)
@@ -159,7 +194,7 @@ def login(body: Credentials, request: Request) -> dict[str, Any]:
 
 @app.get("/api/auth/me")
 def me(user: CurrentUser) -> dict[str, Any]:
-    return {"id": user["id"], "email": user["email"], "is_admin": user["is_admin"]}
+    return {"id": user["id"], "email": user["email"], "is_admin": user["is_admin"], "is_guest": user["is_guest"]}
 
 
 # --------------------------------------------------------------------------- runs
@@ -249,6 +284,10 @@ def config() -> dict[str, Any]:
         "codegen_mode": settings.codegen_mode,
         "sandbox": settings.sandbox,
         "invite_required": bool(settings.access_code),
+        "guest_enabled": settings.guest_enabled,
+        "guest_runs_per_day": settings.guest_runs_per_day,
+        # How to sign in to a generated app's live preview (the demo account owns the sample data).
+        "demo_login": {"email": DEMO_EMAIL, "password": DEMO_PASSWORD},
         "max_heal_safety": settings.max_heal_safety,
         "max_runs_per_day": settings.max_runs_per_day,
         "stacks": [{"name": s.name, "label": s.label} for s in STACKS.values()],
@@ -275,8 +314,13 @@ def start_run(
     if options.get("stack", "fastapi") not in STACKS:
         raise HTTPException(status_code=422, detail=f"stack must be one of {', '.join(STACKS)}")
     is_admin = user.get("is_admin") or user["email"] in settings.admin_emails
-    if store.runs_since(user["id"], time.time() - 86400) >= settings.max_runs_per_day and not is_admin:
-        raise HTTPException(status_code=429, detail=f"daily limit of {settings.max_runs_per_day} runs reached")
+    guest = is_guest(user)
+    # Guests get fewer builds a day; their showcase build (started by /api/auth/guest) does not count.
+    allowed = settings.guest_runs_per_day if guest else settings.max_runs_per_day
+    showcase = guest and bool(settings.guest_showcase_blueprint)
+    if store.runs_since(user["id"], time.time() - 86400) >= allowed + showcase and not is_admin:
+        raise HTTPException(status_code=429, detail=f"daily limit of {allowed} builds reached"
+                            + ("; create a free account for more" if guest else ""))
     if store.running_for(user["id"]) >= settings.max_active_runs_per_user and not is_admin:
         raise HTTPException(status_code=429, detail=f"you already have {settings.max_active_runs_per_user} builds running; "
                                                      "wait for one to finish")
@@ -284,6 +328,8 @@ def start_run(
         raise HTTPException(status_code=503, detail="every builder is busy; try again in a minute",
                             headers={"Retry-After": "60"})
     options = {"codegen_mode": settings.codegen_mode, **options}
+    if guest:  # fast mode: the quick model does every job, no design-review pause, healing gives up sooner
+        options = {**options, "fast": True, "review_design": False}
     if project_id is None:
         project_id = store.add_project(user["id"], " ".join(prompt.split()[:6]), options.get("stack", "fastapi"))
         if options.get("instructions"):

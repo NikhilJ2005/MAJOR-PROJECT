@@ -103,7 +103,8 @@ def frontend():
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    demo = seed.demo_login()  # dev and the live preview only
+    return {"status": "ok", "demo": demo} if demo else {"status": "ok"}
 
 
 @app.get("/metrics")

@@ -6,9 +6,11 @@ const { useCallback, useEffect, useMemo, useState } = React;
 const { createRoot } = window.ReactDOM;
 const html = window.htm.bind(React.createElement);
 
-const [CFG, UI] = await Promise.all([
+const [CFG, UI, DEMO] = await Promise.all([
   fetch("static/config.json").then((r) => r.json()),
   fetch("static/ui.json").then((r) => r.json()).catch(() => ({})),
+  // The demo account's sign-in: the server shares it only in dev and the live preview (seed.demo_login).
+  fetch("health").then((r) => r.json()).then((h) => h.demo || null).catch(() => null),
 ]);
 const ACCENT = UI.accent || "indigo";
 const APP_NAME = UI.app_name || CFG.project;
@@ -80,6 +82,7 @@ const entityByName = Object.fromEntries(CFG.entities.map((e) => [e.name, e]));
 const labelOf = (e) => (UI.entities && UI.entities[e.name] && UI.entities[e.name].label) || `${e.name}s`;
 const iconOf = (e) => (UI.entities && UI.entities[e.name] && UI.entities[e.name].icon) || "•";
 const pretty = (name) => name.replace(/_id$/, "").replace(/_/g, " ");
+const aOrAn = (text) => `${/^[aeiou]/i.test(text) ? "an" : "a"} ${text}`;
 
 function display(value, field) {
   if (value === null || value === undefined || value === "") return html`<span className="text-slate-300">—</span>`;
@@ -161,6 +164,13 @@ function Auth({ onLogin }) {
       <div className=${`mb-1 grid h-10 w-10 place-items-center rounded-xl bg-${ACCENT}-600 text-lg font-bold text-white`}>${APP_NAME[0]}</div>
       <h1 className="mt-3 text-xl font-semibold">${mode === "login" ? `Sign in to ${APP_NAME}` : `Create your ${APP_NAME} account`}</h1>
       <p className="mb-5 text-sm text-slate-500">${UI.tagline || ""}</p>
+      ${DEMO && mode === "login" && html`<div className=${`mb-4 rounded-xl bg-${ACCENT}-50 p-3 text-sm ring-1 ring-slate-200`}>
+        <div className="font-medium text-slate-800">Demo account</div>
+        <div className="mt-0.5 text-xs text-slate-600">It is an admin and already has sample data.</div>
+        <div className="mt-2 font-mono text-xs text-slate-700">${DEMO.email}<br />${DEMO.password}</div>
+        <button type="button" onClick=${() => { setEmail(DEMO.email); setPassword(DEMO.password); }}
+          className=${`mt-2 rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-${ACCENT}-700 ring-1 ring-slate-200 hover:bg-slate-50`}>Fill in for me</button>
+      </div>`}
       <label className="block text-sm text-slate-600">Email<input type="email" required value=${email} onInput=${(e) => setEmail(e.target.value)} className=${input} /></label>
       <label className="mt-3 block text-sm text-slate-600">Password<input type="password" minLength="8" required value=${password} onInput=${(e) => setPassword(e.target.value)} className=${input} /></label>
       ${mode === "register" && SIGNUP_ROLES.length > 1 && html`<label className="mt-3 block text-sm text-slate-600">I am a
@@ -472,6 +482,52 @@ function EntityPage({ entity, me, toast }) {
   </div>`;
 }
 
+// ---------------------------------------------------------------------------- getting started
+
+// A few things worth trying, worked out from the design: first steps for someone who has never seen the app.
+function gettingStarted() {
+  const tips = [];
+  const first = CFG.entities[0];
+  if (first) tips.push(`Open ${labelOf(first)} and add one with the “New” button.`);
+  for (const e of CFG.entities) {
+    const machine = e.fields.find((f) => f.transitions && Object.keys(f.transitions).length);
+    if (machine) {
+      const [from, targets] = Object.entries(machine.transitions)[0];
+      tips.push(`In ${labelOf(e)}, move a row from “${from}” to “${targets[0]}” with its → button. Moves that are not allowed are refused.`);
+      break;
+    }
+  }
+  for (const e of CFG.entities) {
+    const action = e.actions[0];
+    if (action) {
+      tips.push(`Try “${pretty(action.name)}” on a row of ${labelOf(e)}${action.description ? `: ${action.description}` : ""}.`);
+      break;
+    }
+  }
+  if (CFG.entities.some((e) => e.realtime)) tips.push("Open the app in two tabs: changes in one show up live in the other.");
+  if (SIGNUP_ROLES.length) tips.push(`Create a second account as ${aOrAn(pretty(SIGNUP_ROLES[0]))} to see what they can and cannot do.`);
+  return tips.slice(0, 5);
+}
+
+function GettingStarted() {
+  const key = `guide-hidden:${CFG.project}`;
+  const [hidden, setHidden] = useState(localStorage.getItem(key) === "1");
+  const tips = useMemo(gettingStarted, []);
+  if (hidden || !tips.length) return null;
+  return html`<div className=${`mb-6 rounded-xl bg-${ACCENT}-50 p-5 ring-1 ring-slate-200`}>
+    <div className="flex items-start justify-between gap-4">
+      <div>
+        <div className="font-semibold text-slate-800">Getting started</div>
+        <div className="text-sm text-slate-600">The app already has sample data. A few things to try:</div>
+      </div>
+      <button onClick=${() => { localStorage.setItem(key, "1"); setHidden(true); }} className="text-sm text-slate-500 hover:text-slate-700">Hide</button>
+    </div>
+    <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-slate-700">
+      ${tips.map((t, i) => html`<li key=${i}>${t}</li>`)}
+    </ol>
+  </div>`;
+}
+
 function Dashboard({ toast }) {
   const [values, setValues] = useState({});
   const cards = (UI.dashboard && UI.dashboard.length ? UI.dashboard : CFG.entities.slice(0, 4).map((e) => ({ title: labelOf(e), entity: e.name })))
@@ -501,6 +557,7 @@ function Dashboard({ toast }) {
   return html`<div>
     <h1 className="text-2xl font-semibold">Welcome to ${APP_NAME}</h1>
     <p className="mb-6 text-sm text-slate-500">${UI.tagline || CFG.description || ""}</p>
+    <${GettingStarted} />
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       ${cards.map((card, i) => html`<a key=${i} href=${`#/${entityByName[card.entity].table}`}
         className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200 transition hover:shadow-md">

@@ -412,6 +412,7 @@ class RunManager:
             "validation": _trim_validation(values.get("validation")),
             "iteration": values.get("iteration", 0),
             "usage": values.get("usage", {}),
+            "timings": values.get("timings", []),
             "requirements": (values.get("spec") or {}).get("requirements", []),
             "changes": values.get("changes"),
             "base_run_id": values.get("base_run_id"),

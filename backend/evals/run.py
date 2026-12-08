@@ -39,7 +39,7 @@ import yaml
 
 from agent import llm as llm_mod
 from agent.codegen import render_project
-from agent.graph import build_graph, initial_state
+from agent.graph import build_graph, initial_state, stage_seconds
 from agent.sandbox import get_sandbox
 from agent.state import ProjectSpec
 from agent.testwriter import EDGE_TESTS
@@ -108,6 +108,8 @@ def run_case(graph, case: dict, mode: str, stack: str, config: str = "full", mis
         "tokens": usage.get("total_tokens", 0),
         "cost_usd": usage.get("cost_usd", 0.0),
         "seconds": seconds,
+        **{f"{stage}_s": secs for stage, secs in stage_seconds(values.get("timings")).items()},
+        "llm_s": usage.get("llm_seconds", 0.0),  # time spent waiting for models (calls can overlap)
         "error": error or "",
     }
 
@@ -131,6 +133,7 @@ def summarize(rows: list[dict]) -> dict:
         "avg_tokens": round(mean("tokens", 0)),
         "avg_cost_usd": mean("cost_usd", 4),
         "avg_seconds": mean("seconds", 1),
+        **{f"avg_{stage}_s": mean(f"{stage}_s", 1) for stage in ("design", "code", "test", "repair", "package")},
     }
 
 

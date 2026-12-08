@@ -131,6 +131,11 @@ def access_text(e: EntitySpec, auth: bool) -> str:
 
 _envs: dict[str, Environment] = {}
 
+# The demo account every generated app with logins starts with in dev and the live preview (app/seed.py).
+# One place for it: the templates, the preview sandbox and the platform UI's "how to log in" guide use these.
+DEMO_EMAIL = "admin@vibestack.dev"
+DEMO_PASSWORD = "demo-pass-123"
+
 
 def _env(stack: Stack) -> Environment:
     if stack.name not in _envs:
@@ -144,6 +149,7 @@ def _env(stack: Stack) -> Environment:
         env.globals.update(
             input_decl=input_decl, read_type=read_type, transition_fields=transition_fields, tojson=json.dumps, sa_type=lambda f: _SQLALCHEMY[f.type],
             sa_py_type=sa_py_type, sa_column_args=sa_column_args, django_field=django_field, table_of=table_of,
+            demo_email=DEMO_EMAIL, demo_password=DEMO_PASSWORD,
         )
         _envs[stack.name] = env
     return _envs[stack.name]
