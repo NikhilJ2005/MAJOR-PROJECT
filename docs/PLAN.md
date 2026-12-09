@@ -27,6 +27,15 @@
   - a guided tour, a glossary, Simple and Engineer views, and a plain-English "What happened"
   - a demo-login and "things to try" guide for every generated app, plus "Fill in for me" and "Getting started" inside the app
   - per-stage build timings in the UI and the eval tables
+- [x] **Production-grade generated apps:**
+  - actions shown only in the states they apply in, and only to roles that may use them
+  - readable names for linked rows; formatted dates, money and statuses
+  - kanban, calendar and chart views, and CSV export
+- [x] **Browser games:**
+  - a 3D block world and a 2D arcade engine, both verified engines
+  - the AI writes the design and rules.js
+  - the Validator plays each game in headless Chromium
+  - five game blueprints
 
 ## Still to do (team)
 1. **Provider:** create a Gemini key (aistudio.google.com/apikey) and **enable billing**: Gemini 4 Argon, the default builder, has no free tier. Run `python scripts/check_llm.py --list` to see the model ids, then `python scripts/check_llm.py` (it also checks function calling), then `--full`. Without billing, set `FREE_TIER=1`.

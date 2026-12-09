@@ -347,7 +347,8 @@ def start_run(
     if guest:  # fast mode: the quick model does every job, no design-review pause, healing gives up sooner
         options = {**options, "fast": True, "review_design": False}
     if project_id is None:
-        project_id = store.add_project(user["id"], " ".join(prompt.split()[:6]), options.get("stack", "fastapi"))
+        name = (spec or {}).get("title") or " ".join(prompt.split()[:6])  # a game is named by its title
+        project_id = store.add_project(user["id"], name, options.get("stack", "fastapi"))
         if options.get("instructions"):
             store.set_instructions(project_id, options["instructions"])
     elif manager.project_busy(project_id):

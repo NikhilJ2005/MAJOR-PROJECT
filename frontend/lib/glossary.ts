@@ -24,6 +24,8 @@ export const GLOSSARY: { term: string; meaning: string }[] = [
   { term: "Blueprint", meaning: "A ready-made, checked design for a common kind of app. It builds in about a minute." },
   { term: "Backend (FastAPI, Flask, Django)", meaning: "The part of the app that runs on a server and stores data. These are three popular Python options." },
   { term: "Download code", meaning: "The complete source code as a zip, ready to run on any computer with Docker." },
+  { term: "Game", meaning: "VibeStack also makes browser games: a 3D block world, or 2D platformers, shooters and snake-style games." },
+  { term: "Engine", meaning: "The tested code that makes a game run (graphics, controls, physics). The AI designs the game and writes only its special rules." },
 ];
 
 /** Stages of a build, as the time breakdown names them (agent/graph.py STAGES). */

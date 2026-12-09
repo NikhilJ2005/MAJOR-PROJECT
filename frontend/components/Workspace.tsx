@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Architecture } from "@/components/Architecture";
 import { AgentSteps, BuildMeter, BuildTimeBreakdown, deriveSteps, explainStop } from "@/components/AgentSteps";
 import { AppGuide } from "@/components/AppGuide";
+import { GameDesign } from "@/components/GameDesign";
 import { HealingPanel } from "@/components/HealingPanel";
 import { DeployButton } from "@/components/DeployPanel";
 import { DesignReview } from "@/components/DesignReview";
@@ -13,7 +14,7 @@ import { StatusDot } from "@/components/Home";
 import { BugsAndHealing, Empty } from "@/components/Ledger";
 import { Tests } from "@/components/Tests";
 import { Tour, WORKSPACE_TOUR } from "@/components/Tour";
-import { API, api, friendlyError, type ProjectDetail, type ServerConfig, type Snapshot, type Version } from "@/lib/api";
+import { API, api, friendlyError, gameOf, type GameSpec, type ProjectDetail, type ServerConfig, type Snapshot, type Version } from "@/lib/api";
 import { useRun } from "@/lib/useRun";
 
 type Tab = "Live" | "Preview" | "Code" | "Design" | "Tests" | "Quality" | "Summary";
@@ -198,7 +199,10 @@ export function Workspace({ projectId, onHome, config }: { projectId: string; on
           <div className={tab === "Preview" || tab === "Live" ? "hidden" : "p-5"}>
             {tab === "Summary" && <WhatHappened snap={snap} onEngineer={() => { setView("engineer"); setChosenTab("Quality"); }} />}
             {tab === "Code" && selected && <Files runId={selected} files={snap?.files ?? []} version={snap?.ledger?.length ?? 0} />}
-            {tab === "Design" &&
+            {tab === "Design" && gameOf(snap?.spec) ? (
+              <GameDesign spec={gameOf(snap?.spec)!} runId={selected} reviewing={reviewing}
+                onSent={() => { live.refresh(); setTab(view === "engineer" ? "Live" : "Preview"); }} />
+            ) : tab === "Design" &&
               (reviewing && snap?.spec && selected ? (
                 <DesignReview key={JSON.stringify(snap.spec)} runId={selected} spec={snap.spec} onSent={() => { live.refresh(); setTab(view === "engineer" ? "Live" : "Preview"); }} />
               ) : snap?.spec ? (
@@ -487,6 +491,8 @@ const FOUND_BY_PLAIN: Record<string, string> = {
 /** The build explained for someone who does not read code. */
 function WhatHappened({ snap, onEngineer }: { snap: Snapshot | null; onEngineer: () => void }) {
   if (!snap?.spec) return <Empty text="A plain-English summary of the build appears here once the agents have a design." />;
+  const game = gameOf(snap.spec);
+  if (game) return <GameSummary snap={snap} game={game} onEngineer={onEngineer} />;
   const spec = snap.spec;
   const bugs = snap.bugs ?? [];
   const fixed = bugs.filter((b) => b.fixed).length;
@@ -550,6 +556,60 @@ function WhatHappened({ snap, onEngineer }: { snap: Snapshot | null; onEngineer:
   );
 }
 
+/** "What happened" for a game: what was made, and how the tester agent played it. */
+function GameSummary({ snap, game, onEngineer }: { snap: Snapshot; game: GameSpec; onEngineer: () => void }) {
+  const ok = snap.status === "succeeded";
+  const running = snap.status === "running" || snap.status === "awaiting_approval";
+  const log = snap.validation?.log ?? "";
+  const checks = log.split("\n").filter((l) => /^\[(PASS|FAIL)\]/.test(l));
+  const bugs = snap.bugs ?? [];
+  const card = "rounded-2xl border border-ink-800 bg-ink-900/60 p-5";
+  const goals = (game.voxel ? game.voxel.goals : game.arcade ? game.arcade.goals : []) ?? [];
+  return (
+    <div className="mx-auto max-w-3xl space-y-4">
+      <div className={card}>
+        <p className="font-display text-xl font-bold text-ink-50">
+          {running ? "The agents are making your game…" : ok ? `${game.title} is ready, and the tester agent played it.` : "The agents could not finish this version."}
+        </p>
+        <p className="mt-1 text-sm text-ink-300">{game.tagline || game.description}</p>
+        {!running && !ok && snap.stop_reason && <p className="mt-2 text-sm text-ink-300">{explainStop(snap.stop_reason, snap.error_class) || snap.stop_reason}</p>}
+      </div>
+      <div className={card}>
+        <p className="font-medium text-ink-50">What the agents made</p>
+        <ul className="mt-2 space-y-1.5 text-sm text-ink-300">
+          <li><span className="text-ink-100">{game.voxel ? "A 3D block world" : `A 2D ${game.arcade?.preset.replace(/_/g, " ")}`}</span> on a verified game engine that runs in any browser.</li>
+          <li><span className="text-ink-100">{goals.length} goal{goals.length === 1 ? "" : "s"}</span>{goals.length ? `: ${goals.map((g) => g.text).join("; ")}` : ""}.</li>
+          <li><span className="text-ink-100">{game.rules.length} custom rule{game.rules.length === 1 ? "" : "s"}</span> written by the AI as code (rules.js).</li>
+        </ul>
+      </div>
+      <div className={card}>
+        <p className="font-medium text-ink-50">How it was tested</p>
+        <p className="mt-1 text-sm text-ink-300">
+          The tester agent opened the game in a real (headless) browser with no internet access and played it: moving, jumping, breaking
+          and placing, collecting, losing every life, and reaching every goal. Then it mashed random keys to make sure nothing crashes.
+        </p>
+        {checks.length > 0 && (
+          <ul className="mt-3 space-y-1 text-sm">
+            {checks.map((l) => (
+              <li key={l} className={l.startsWith("[PASS]") ? "text-emerald-300" : "text-rose-300"}>
+                {l.startsWith("[PASS]") ? "✓" : "✗"} {l.replace(/^\[(PASS|FAIL)\] /, "").split(":")[0]}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-3 text-sm text-ink-300">
+          {bugs.length === 0 ? (running ? "No problems found so far." : "It passed on the first try.")
+            : `The agents found ${bugs.length} problem${bugs.length === 1 ? "" : "s"} by playing and fixed ${bugs.filter((b) => b.fixed).length} of them, with no human help.`}
+        </p>
+        <BuildTimeBreakdown timings={snap.timings} />
+      </div>
+      <button onClick={onEngineer} className="text-sm text-signal-300 hover:text-signal-200">
+        See the code (rules.js, game.json), the full test log and every fix in Engineer view →
+      </button>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------- the live app
 
 const GUIDE_KEY = "vibestack-guide-hidden";
@@ -567,6 +627,8 @@ function PreviewPane({
   const [error, setError] = useState<string | null>(null);
   const [mobile, setMobile] = useState(false);
   const [reload, setReload] = useState(0);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const game = gameOf(snap?.spec);
   const [guide, setGuideState] = useState(() => readPref(GUIDE_KEY) !== "1");
   const setGuide = (open: boolean) => {
     setGuideState(open);
@@ -602,7 +664,7 @@ function PreviewPane({
           <div className="pt-6 text-center md:text-left">
             <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-2 border-ink-700 border-t-signal-400 md:mx-0" />
             <p className="font-display text-xl text-ink-100">
-              {snap?.status === "awaiting_approval" ? "Waiting for you to approve the design" : "Your app is being designed"}
+              {snap?.status === "awaiting_approval" ? "Waiting for you to approve the design" : game ? "Your game is being made" : "Your app is being designed"}
             </p>
             <p className="mt-1 text-sm text-ink-400">
               {snap?.status === "awaiting_approval"
@@ -637,6 +699,11 @@ function PreviewPane({
               className={`rounded px-2 py-1 ${mobile === value ? "bg-ink-700 text-ink-50" : "text-ink-400"}`}>{label as string}</button>
           ))}
         </div>
+        {game && url && (
+          <button onClick={() => { frame.current?.requestFullscreen?.(); frame.current?.focus(); }} className="rounded-md px-2.5 py-1.5 text-xs text-ink-300 hover:bg-ink-800 hover:text-ink-50">
+            Fullscreen
+          </button>
+        )}
         <button onClick={() => setGuide(!guide)} aria-pressed={guide}
           className={`rounded-md px-2.5 py-1.5 text-xs ${guide ? "bg-ink-700 text-ink-50" : "text-ink-300 hover:bg-ink-800 hover:text-ink-50"}`}>
           How to use
@@ -649,8 +716,8 @@ function PreviewPane({
       </div>
       {celebrate && ready && (
         <div className="flex flex-wrap items-center gap-3 border-b border-emerald-400/30 bg-emerald-500/10 px-4 py-2.5 text-sm">
-          <span className="font-semibold text-emerald-200">Your app is ready and every test passed.</span>
-          {demo && (
+          <span className="font-semibold text-emerald-200">{game ? `${game.title} is ready: the tester agent played it and every check passed.` : "Your app is ready and every test passed."}</span>
+          {game ? <span className="text-ink-200">Click the game, then play.</span> : demo && (
             <span className="text-ink-200">
               Log in as <code className="text-ink-50">{demo.email}</code> / <code className="text-ink-50">{demo.password}</code>
             </span>
@@ -664,7 +731,8 @@ function PreviewPane({
       {draft && (
         <p className="border-b border-ink-800 bg-signal-400/10 px-4 py-2 text-sm text-signal-200">
           {snap.status === "running"
-            ? "Early draft: every screen already works. The agents are still writing and testing the business rules."
+            ? game ? "Early draft: the game already plays. The agents are still writing its own rules and testing it in a browser."
+              : "Early draft: every screen already works. The agents are still writing and testing the business rules."
             : `Draft of a version that did not pass its tests${snap.stop_reason ? ` (${snap.stop_reason})` : ""}: the screens work, some business rules do not yet.`}
         </p>
       )}
@@ -675,7 +743,9 @@ function PreviewPane({
             <iframe
               key={url}
               src={url}
-              title="Your generated app"
+              ref={frame}
+              title={game ? "Your generated game" : "Your generated app"}
+              allow="pointer-lock; fullscreen; gamepad; autoplay"
               className={`h-full rounded-lg border border-ink-800 bg-white ${mobile ? "w-[390px]" : "w-full"}`}
             />
           ) : !error && (

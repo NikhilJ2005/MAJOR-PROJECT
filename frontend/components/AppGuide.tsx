@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import type { Spec } from "@/lib/api";
+import { GameGuide } from "@/components/GameDesign";
+import { gameOf, type Spec } from "@/lib/api";
 
 const words = (name: string) => name.replace(/(?<=[a-z])(?=[A-Z])/g, " ").replace(/_/g, " ");
 const plural = (name: string) => {
@@ -78,6 +79,8 @@ export function AppGuide({
   phase: "building" | "ready";
   onClose?: () => void;
 }) {
+  const game = gameOf(spec);
+  if (game) return <GameGuide spec={game} phase={phase} onClose={onClose} />;
   const tips = spec ? thingsToTry(spec) : [];
   const needsLogin = spec?.auth !== false;
   return (
