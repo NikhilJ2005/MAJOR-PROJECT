@@ -1,0 +1,70 @@
+{
+ "id": "snack_snake",
+ "title": "Snack Snake",
+ "summary": "A snake-style collector: steer, eat snacks, grow a tail and don't bite yourself.",
+ "prompt": "A snake-like game: the player keeps moving, eats snacks to grow a longer tail, and loses a life when hitting a wall or its own tail.",
+ "spec": {
+  "kind": "game",
+  "title": "Snack Snake",
+  "tagline": "Eat, grow, don't bite your own tail.",
+  "description": "A snake-style collector game.",
+  "engine": "arcade",
+  "requirements": [
+   {
+    "id": "R1",
+    "text": "The player keeps moving and steers with the arrow keys"
+   },
+   {
+    "id": "R2",
+    "text": "Each snack grows the tail and scores points"
+   },
+   {
+    "id": "R3",
+    "text": "Hitting a wall or the tail costs a life"
+   }
+  ],
+  "rules": [
+   "Golden snacks appear now and then and are worth 50 points"
+  ],
+  "arcade": {
+   "preset": "collector",
+   "width": 640,
+   "height": 480,
+   "background": "#1d3557",
+   "player_look": "",
+   "player_color": "#a8dadc",
+   "player_size": 20,
+   "speed": 150,
+   "lives": 3,
+   "trail": true,
+   "things": [
+    {
+     "name": "snack",
+     "role": "pickup",
+     "look": "🍎",
+     "size": 22,
+     "behaviour": "static",
+     "points": 10,
+     "spawn_every": 1.2,
+     "max_alive": 4
+    },
+    {
+     "name": "golden",
+     "role": "pickup",
+     "look": "⭐",
+     "size": 22,
+     "behaviour": "static",
+     "points": 50,
+     "spawn_every": 12,
+     "max_alive": 1
+    }
+   ],
+   "goals": [
+    {
+     "type": "score",
+     "target": 250
+    }
+   ]
+  }
+ }
+}

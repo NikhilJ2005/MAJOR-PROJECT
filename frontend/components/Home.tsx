@@ -2,7 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { PromptBuilder } from "@/components/PromptBuilder";
-import { api, friendlyError, type Blueprint, type Project, type ServerConfig } from "@/lib/api";
+import { api, friendlyError, type Blueprint, type GameBlueprint, type Project, type ServerConfig } from "@/lib/api";
+
+type Kind = "auto" | "web" | "game";
+const KIND_LABEL: Record<Kind, string> = { auto: "Let the AI decide", web: "Web app", game: "Game" };
+const GAME_ICON: Record<string, string> = { blockfield: "🧱", sky_islands: "🏝️", neon_hopper: "🏃", orbit_defender: "🚀", snack_snake: "🍎" };
 
 const HOW: [string, string, string][] = [
   ["✍️", "You describe it", "in plain English, or pick a ready-made app"],
@@ -12,6 +16,8 @@ const HOW: [string, string, string][] = [
 ];
 
 const EXAMPLES: [string, string][] = [
+  ["3D block world game", "A 3D block-building game: a world of hills and lakes where you mine glowing crystals, collect wood and build a castle tower 15 blocks high. Crystals are worth 20 points each."],
+  ["Space shooter game", "A top-down space shooter game: my ship moves in all directions and fires lasers, alien drones chase me and get faster every 200 points, and shield batteries give an extra life."],
   ["Shop with checkout", "An online shop. Admins manage products with a price and stock. Customers sign up and place orders made of order items. Checking out an order reduces stock for every item, fails with 409 if any product has too little stock, and marks the order paid. Customers only ever see their own orders."],
   ["Agent orchestrator", "A multi-agent orchestration backend. Users register agents with a role (planner, worker, critic) and a status that moves idle → busy → idle or offline. Task graphs store a JSON workflow definition and move draft → running → done or failed. Execution logs belong to a task graph (deleted with it), may point at an agent, and stream live to a dashboard."],
   ["Clinic booking", "Hospital appointment booking. Admins manage departments and doctors. Patients log in and book appointments with a doctor at a start time; a doctor cannot have two appointments at the same time. Patients see and cancel only their own appointments."],
@@ -55,13 +61,16 @@ export function Home({
   config: ServerConfig | null;
   projects: Project[];
   guest?: boolean;
-  onCreate: (prompt: string, stack: string, plugins: string[], pluginsOff: string[]) => Promise<void>;
+  onCreate: (prompt: string, stack: string, plugins: string[], pluginsOff: string[], kind: Kind) => Promise<void>;
   onBlueprint: (id: string, prompt: string, stack: string) => Promise<void>;
   onOpen: (id: string) => void;
 }) {
   const [blueprints, setBlueprints] = useState<Blueprint[]>([]);
+  const [games, setGames] = useState<GameBlueprint[]>([]);
+  const [kind, setKind] = useState<Kind>("auto");
   useEffect(() => {
     api.blueprints().then(setBlueprints, () => setBlueprints([]));
+    api.gameBlueprints().then(setGames, () => setGames([]));
   }, []);
   const [prompt, setPrompt] = useState("");
   const [stack, setStack] = useState("fastapi");
@@ -86,14 +95,14 @@ export function Home({
     setBusy(true);
     setError(null);
     try {
-      await onCreate(prompt.trim(), stack, forced("on"), forced("off"));
+      await onCreate(prompt.trim(), stack, forced("on"), forced("off"), kind);
     } catch (err) {
       setError(friendlyError(err));
       setBusy(false);
     }
   }
 
-  async function blueprint(b: Blueprint) {
+  async function blueprint(b: { id: string; prompt: string }) {
     setBusy(true);
     setError(null);
     try {
@@ -111,7 +120,7 @@ export function Home({
           Describe an app. Watch it get built, tested and fixed.
         </h1>
         <p className="mt-4 max-w-2xl text-lg text-ink-300">
-          Eight AI agents turn your words into a working web app, with a database, logins and automatic tests. They find their own bugs and repair them before you see it.
+          Eight AI agents turn your words into a working web app (with a database, logins and automatic tests) or a browser game. They find their own bugs and repair them before you see it.
         </p>
         <ol className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="How it works">
           {HOW.map(([icon, title, text], i) => (
@@ -153,7 +162,26 @@ export function Home({
             </div>
           </div>
         )}
-        <h2 className="mt-10 font-display text-lg text-ink-50">Or describe your own app</h2>
+        {games.length > 0 && (
+          <div className="mt-8">
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <h2 className="font-display text-lg text-ink-50">Or play something the AI built</h2>
+              <span className="text-sm text-ink-400">Browser games on verified engines. The tester agent plays each one before you do.</span>
+            </div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {games.map((g) => (
+                <button key={g.id} disabled={busy} onClick={() => blueprint(g)}
+                  className="rounded-xl border border-ink-700 bg-gradient-to-b from-ink-800/80 to-ink-900/80 p-4 text-left hover:border-signal-400 disabled:opacity-50">
+                  <span className="block text-2xl" aria-hidden>{GAME_ICON[g.id] ?? "🎮"}</span>
+                  <span className="mt-1 block font-medium text-ink-50">{g.title}</span>
+                  <span className="mt-1 block text-xs text-ink-400">{g.summary}</span>
+                  <span className="mt-2 block text-xs text-signal-300">{g.kind} · play in ~30 s →</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <h2 className="mt-10 font-display text-lg text-ink-50">Or describe your own app or game</h2>
         <form onSubmit={submit} className="mt-8 rounded-2xl border border-ink-600 bg-ink-900/95 p-3 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.8)] focus-within:border-signal-400">
           <label htmlFor="prompt" className="sr-only">Describe your app</label>
           <textarea
@@ -164,10 +192,20 @@ export function Home({
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && prompt.trim().length >= 10) submit(e);
             }}
             rows={4}
-            placeholder="A booking app for a yoga studio: classes with a capacity, members who book and cancel, a waitlist when a class is full…"
+            placeholder={kind === "game" ? "A 3D island world where I mine crystals and build bridges…  or  a platformer with 3 levels and coins…"
+              : "A booking app for a yoga studio: classes with a capacity, members who book and cancel, a waitlist when a class is full…"}
             className="w-full resize-none bg-transparent px-2 py-1.5 text-base leading-relaxed text-ink-50 outline-none placeholder:text-ink-500"
           />
           <div className="flex flex-wrap items-center gap-2 border-t border-ink-700 pt-3">
+            <div role="radiogroup" aria-label="What to build" className="flex rounded-lg bg-ink-950 p-0.5">
+              {(Object.keys(KIND_LABEL) as Kind[]).map((k) => (
+                <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
+                  title={k === "auto" ? "A game when you describe one (levels, score, player…), otherwise a web app" : undefined}
+                  className={`rounded-md px-3 py-1.5 text-sm ${kind === k ? "bg-ink-700 font-medium text-ink-50" : "text-ink-400 hover:text-ink-100"}`}>
+                  {KIND_LABEL[k]}
+                </button>
+              ))}
+            </div>
             <details className="group">
               <summary className="cursor-pointer list-none rounded-lg px-3 py-1.5 text-sm text-ink-400 hover:bg-ink-800 hover:text-ink-50">
                 <span className="group-open:hidden">Advanced options ▸</span>
@@ -252,7 +290,7 @@ export function Home({
               <li key={p.id}>
                 <button onClick={() => onOpen(p.id)} className="grid w-full grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1 bg-ink-900/60 px-5 py-4 text-left hover:bg-ink-800 sm:grid-cols-[1fr_120px_110px_130px]">
                   <span className="truncate font-medium text-ink-50">{p.name}</span>
-                  <span className="text-sm text-ink-400 sm:order-none">{config?.stacks.find((s) => s.name === p.stack)?.label ?? p.stack}</span>
+                  <span className="text-sm text-ink-400 sm:order-none">{p.stack === "game" ? "🎮 Game" : config?.stacks.find((s) => s.name === p.stack)?.label ?? p.stack}</span>
                   <span className="text-sm text-ink-400">
                     {p.versions ?? 0} version{p.versions === 1 ? "" : "s"}
                   </span>

@@ -197,7 +197,7 @@ def failing_count(log: str) -> int | None:
 
 def failed_tests(log: str) -> list[str]:
     """The ids of the failing tests in a pytest log ("tests/test_rules.py::test_refund"), sorted."""
-    return sorted(set(re.findall(r"^(?:FAILED|ERROR) (tests/[\w/]+\.py::[\w\[\]\-. ]+?)(?: - |$)", log, re.MULTILINE)))
+    return sorted(set(re.findall(r"^(?:FAILED|ERROR) (tests/[\w/.]+\.(?:py|js)::[\w\[\]\-. ]+?)(?: - |$)", log, re.MULTILINE)))
 
 
 def transient(validation: dict) -> bool:

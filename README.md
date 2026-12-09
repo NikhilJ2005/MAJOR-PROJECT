@@ -6,7 +6,8 @@
 2. Press **Try it now as a guest**. There is nothing to type: you get a private guest account. (Prefer an account? Any made-up email such as `you@example.com` and any 8-character password work. No email is ever sent.)
 3. A ready-made **clinic appointments** app builds in front of you in about a minute. A short guided tour explains the screen.
 4. When it is ready, the **How to use your app** panel shows the demo login for the generated app (`admin@vibestack.dev` / `demo-pass-123`; its login screen also has a **Fill in for me** button) and a list of things to try.
-5. Ask for a change in the chat, such as *"add reviews with a 1–5 star rating"*, and watch version 2 being built. **What happened** explains the build in plain English. **Engineer view** shows the code, the tests and every automatic fix.
+5. Back on the home page, pick a game under **Play something the AI built**: a 3D block world (*Blockfield*), a platformer, a space shooter or a snake game. The tester agent plays each one in a headless browser before you do.
+6. Ask for a change in the chat, such as *"add reviews with a 1–5 star rating"*, and watch version 2 being built. **What happened** explains the build in plain English. **Engineer view** shows the code, the tests and every automatic fix.
 
 | Sign in | The generated app, with its guide | The build in plain English |
 |---|---|---|
@@ -70,11 +71,33 @@ Every generated project contains:
 
 | | |
 |---|---|
-| Frontend | a complete React + Tailwind app (no build step; vendored, works offline): login, a dashboard, a page per entity, forms built from the field rules, state buttons, action buttons and live updates |
+| Frontend | a complete React + Tailwind app (no build step; vendored, works offline). It has a login, a dashboard with charts, and a page per entity with table, **kanban** and **calendar** views and **CSV export**. Forms are built from the field rules, and live updates arrive as they happen. Action buttons appear **only in the states they apply in** and only for roles that may use them. Dates, money and statuses are **formatted for people**, and linked rows have readable names |
 | Backend | models, schemas, services (business logic), routers, auth (scrypt + JWT, roles, refresh tokens), RFC 7807 errors, request ids, `/health` and `/ready` |
 | Database | Alembic (FastAPI, Flask) or Django migrations, **generated and applied once to prove they work** |
 | Tests | contract tests, edge-case tests, rule tests |
 | Delivery | a non-root Dockerfile with a health check, docker-compose with Postgres, a `Makefile`, GitHub Actions CI, a README, and `VIBESTACK_LEDGER.md` |
+
+## Browser games
+
+VibeStack also builds **games**: describe one, or pick a ready-made one, and the same eight agents make it.
+
+- **Verified engines, AI-written rules.** Two engines are written and tested once:
+  - a **3D block world** on three.js: terrain, mining and building, a hotbar, day and night, saving;
+  - a **2D arcade engine** with four presets: platformer, top-down shooter, snake-style collector, breakout.
+
+  The Architect designs the game as data (`game.json`). The Code Generator writes only `rules.js`: hooks such as `onBlockBroken` and `onCollide`, which use a small `world` API. That file is checked statically: no network, no eval, no storage.
+- **The tester agent plays the game.** The Validator opens it in headless Chromium, with every network request blocked. It checks that the game starts and draws, then runs checks **derived from the design without AI**:
+  - the player stands on ground and walks;
+  - breaking a block adds it to the inventory, and placing puts it back;
+  - a saved world comes back after a reload;
+  - every goal can be reached, and reaching them wins;
+  - pickups score, and losing every life ends the game;
+  - the jump clears a tile;
+  - a burst of random keys crashes nothing.
+
+  The game is deterministic under test (`window.__game.step()`). Failures feed the same healing loop as web apps, and the Reflector repairs `rules.js` or `game.json`. The zip ships the same checks as `tests/game.spec.js`.
+- **Original by design.** A game "like Minecraft" becomes an original sandbox with its own title, look and names. Platformer levels are checked to be finishable before anything is built.
+- **Five verified game blueprints.** *Blockfield*, *Sky Islands*, *Neon Hopper*, *Orbit Defender* and *Snack Snake*, in `agent/games/blueprints`.
 
 ## The platform
 
@@ -136,6 +159,8 @@ backend/
     llm.py            provider client: model tiers, fallback, tool loop, cost
     prompts.py        every prompt in one place
     fake_llm.py       deterministic stand-in model for tests and offline demos
+    games/            browser games: spec, render, the 8 agents for games, static checks, the browser Validator
+    templates/games/  the verified game engines (shell, voxel on three.js, arcade on canvas)
   app/                FastAPI platform: accounts, projects, runs, SSE, previews, MCP server, build queue + worker
   plugins/            example plugins
   evals/              15 benchmark prompts + runner with ablations

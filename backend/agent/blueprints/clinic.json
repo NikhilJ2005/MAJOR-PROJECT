@@ -410,7 +410,12 @@
     "roles": [],
     "inputs": [],
     "direction": "subtract",
-    "field": "amount_due"
+    "field": "amount_due",
+    "available_when": {
+     "status": [
+      "open"
+     ]
+    }
    },
    {
     "name": "mark_paid",

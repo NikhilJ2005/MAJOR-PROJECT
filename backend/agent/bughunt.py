@@ -135,11 +135,12 @@ def static_check(files: dict[str, str]) -> list[Finding]:
 
 # --------------------------------------------------------------------------- bug tracking
 
-_FAILED = re.compile(r"^(?:FAILED|ERROR) (tests/[\w/]+\.py)::(\S+)", re.MULTILINE)
+_FAILED = re.compile(r"^(?:FAILED|ERROR) (tests/[\w/.]+\.(?:py|js))::(\S+)", re.MULTILINE)
 _FINDERS = {
     "tests/test_smoke.py": "contract tests",
     "tests/test_rules.py": "rule tests",
     "tests/test_edge_cases.py": "edge-case tests",
+    "tests/game.spec.js": "game checks",
 }
 
 

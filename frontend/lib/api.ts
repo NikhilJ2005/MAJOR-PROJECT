@@ -88,6 +88,30 @@ export type Spec = {
   plugins?: { name: string; reason?: string }[];
 };
 
+/** A browser game's design (agent/games/spec.py). A snapshot's `spec` is one of these when kind is "game". */
+export type GameBlock = { name: string; color: string; role: string; solid?: boolean; breakable?: boolean; glow?: boolean };
+export type GameGoal = { type: string; text: string; block?: string | null; count?: number; height?: number; target?: number };
+export type GameThing = { name: string; role: string; look?: string; shape?: string; color: string; size: number; behaviour: string; speed: number; points: number; spawn_every?: number };
+export type GameSpec = {
+  kind: "game";
+  title: string;
+  tagline?: string;
+  description?: string;
+  engine: "voxel" | "arcade";
+  controls: { keys: string; action: string }[];
+  rules: string[];
+  requirements?: { id: string; text: string }[];
+  voxel?: { terrain: string; size_x: number; size_y: number; size_z: number; palette: GameBlock[]; goals: GameGoal[]; fly: boolean; creative: boolean; day_night: boolean; creatures: { name: string; color: string; count: number }[] } | null;
+  arcade?: { preset: string; width: number; height: number; background: string; player_look?: string; player_color: string; lives: number; trail?: boolean; things: GameThing[]; levels: string[][]; goals: GameGoal[] } | null;
+};
+
+/** The game design inside a snapshot, or null for a web app. */
+export function gameOf(spec: unknown): GameSpec | null {
+  return spec && typeof spec === "object" && (spec as { kind?: string }).kind === "game" ? (spec as GameSpec) : null;
+}
+
+export type GameBlueprint = { id: string; title: string; summary: string; prompt: string; kind: string; engine: string; goals: number };
+
 /** Production features the verified templates provide (agent/state.FEATURES). */
 export const FEATURES: Record<string, string> = {
   refresh_tokens: "Refresh tokens with rotation",
@@ -193,7 +217,7 @@ export type RunEvent = {
 export type RunSummary = { run_id: string; prompt: string; stack: string; status: string; created_at: number };
 export type Stats = { runs: number; succeeded: number; success_rate: number; avg_repairs: number; bugs_found: number; bugs_fixed: number; cost_usd: number };
 export type PreviewInfo = { running: boolean; base: string | null; docs: string | null };
-export type StartRun = { prompt: string; stack: string; codegen_mode?: string; plugins: string[]; plugins_off: string[]; review_design?: boolean; blueprint?: string };
+export type StartRun = { prompt: string; stack: string; kind?: "auto" | "web" | "game"; codegen_mode?: string; plugins: string[]; plugins_off: string[]; review_design?: boolean; blueprint?: string };
 export type Blueprint = { id: string; title: string; summary: string; prompt: string; entities: number; actions: number };
 
 // --- login token (kept in this browser only) -------------------------------------------
@@ -271,6 +295,7 @@ export const api = {
   start: (body: StartRun) => request<{ run_id: string; project_id: string }>("/api/projects", post(body)),
   projects: () => request<Project[]>("/api/projects"),
   blueprints: () => request<Blueprint[]>("/api/blueprints"),
+  gameBlueprints: () => request<GameBlueprint[]>("/api/game-blueprints"),
   project: (id: string) => request<ProjectDetail>(`/api/projects/${id}`),
   message: (id: string, prompt: string, mode: "edit" | "fix" = "edit") =>
     request<{ run_id: string; project_id: string }>(`/api/projects/${id}/messages`, post({ prompt, mode, review_design: mode === "edit" })),

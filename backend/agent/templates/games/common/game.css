@@ -1,0 +1,40 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1021; color: #f8fafc;
+  font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; user-select: none; }
+#stage { position: fixed; inset: 0; display: grid; place-items: center; }
+#stage canvas { display: block; max-width: 100%; max-height: 100%; outline: none; }
+#hud { position: fixed; inset: 0; pointer-events: none; }
+#overlay { position: fixed; inset: 0; display: none; place-items: center; background: rgba(5, 8, 20, 0.72); backdrop-filter: blur(2px); z-index: 10; }
+#overlay.show { display: grid; }
+.card { width: min(440px, 92vw); border-radius: 18px; background: #111a33; border: 1px solid #2a3a66; padding: 24px; box-shadow: 0 30px 80px -30px #000; }
+.card h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; }
+.card .tag { margin: 4px 0 16px; color: #a5b4fc; }
+.card h2 { margin: 16px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; }
+.card ul { margin: 0; padding-left: 0; list-style: none; }
+.card li { display: flex; gap: 10px; align-items: baseline; padding: 2px 0; color: #e2e8f0; }
+.key { display: inline-block; min-width: 92px; font: 12px ui-monospace, Menlo, monospace; color: #fde68a; }
+.btn { pointer-events: auto; margin-top: 18px; width: 100%; padding: 12px; border: 0; border-radius: 12px; background: #fbbf24; color: #111827; font-weight: 700; font-size: 15px; cursor: pointer; }
+.btn:hover { background: #fcd34d; }
+.big { font-size: 40px; font-weight: 800; margin: 6px 0; }
+.panel { position: absolute; top: 12px; left: 12px; min-width: 180px; max-width: 280px; padding: 10px 12px; border-radius: 12px; background: rgba(10, 16, 36, 0.72); border: 1px solid rgba(148, 163, 184, 0.25); }
+.panel .title { font-weight: 700; margin-bottom: 4px; }
+.goal { display: flex; gap: 6px; font-size: 12px; color: #cbd5e1; }
+.goal.done { color: #86efac; }
+.stats { position: absolute; top: 12px; right: 12px; padding: 8px 12px; border-radius: 12px; background: rgba(10, 16, 36, 0.72); font-weight: 700; text-align: right; }
+.stats .mute { pointer-events: auto; cursor: pointer; background: none; border: 0; color: inherit; font-size: 16px; }
+.toasts { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); display: grid; gap: 6px; justify-items: center; }
+.toast { padding: 6px 14px; border-radius: 999px; background: rgba(15, 23, 42, 0.85); border: 1px solid #334155; animation: fade 3s forwards; }
+@keyframes fade { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+.hint { position: absolute; bottom: 84px; left: 50%; transform: translateX(-50%); font-size: 12px; color: #cbd5e1; background: rgba(10, 16, 36, 0.6); padding: 4px 10px; border-radius: 999px; }
+#touch { position: fixed; bottom: 12px; left: 0; right: 0; display: none; justify-content: center; gap: 8px; flex-wrap: wrap; z-index: 5; }
+#touch.show { display: flex; }
+#touch button { width: 56px; height: 56px; border-radius: 14px; border: 1px solid #475569; background: rgba(15, 23, 42, 0.75); color: #f8fafc; font-size: 18px; touch-action: none; }
+.crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; transform: translate(-50%, -50%); }
+.crosshair::before, .crosshair::after { content: ""; position: absolute; background: rgba(255, 255, 255, 0.9); }
+.crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+.crosshair::after { top: 8px; left: 0; height: 2px; width: 18px; }
+.hotbar { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 6px; border-radius: 14px; background: rgba(10, 16, 36, 0.72); }
+.slot { position: relative; width: 44px; height: 44px; border-radius: 10px; border: 2px solid transparent; display: grid; place-items: end; padding: 2px 4px; font-size: 11px; font-weight: 700; text-shadow: 0 1px 2px #000; }
+.slot.on { border-color: #fbbf24; }
+.slot .n { position: absolute; top: 2px; left: 5px; font-size: 10px; opacity: 0.8; }
+.slotname { position: absolute; bottom: 72px; left: 50%; transform: translateX(-50%); font-size: 12px; color: #e2e8f0; }
