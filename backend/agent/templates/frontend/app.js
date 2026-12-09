@@ -84,28 +84,131 @@ const iconOf = (e) => (UI.entities && UI.entities[e.name] && UI.entities[e.name]
 const pretty = (name) => name.replace(/_id$/, "").replace(/_/g, " ");
 const aOrAn = (text) => `${/^[aeiou]/i.test(text) ? "an" : "a"} ${text}`;
 
-function display(value, field) {
-  if (value === null || value === undefined || value === "") return html`<span className="text-slate-300">—</span>`;
-  if (field && field.type === "bool") return value ? "Yes" : "No";
-  if (field && field.type === "json") return html`<code className="text-xs text-slate-500">${JSON.stringify(value).slice(0, 60)}</code>`;
-  if (field && field.type === "datetime") return new Date(value).toLocaleString();
-  if (field && field.choices && field.choices.length) return html`<${Badge} text=${value} />`;
+const title = (name) => { const t = pretty(name); return t.charAt(0).toUpperCase() + t.slice(1); };
+const fieldOf = (entity, name) => entity && entity.fields.find((f) => f.name === name);
+const entityLabelField = (e) => (UI.entities && UI.entities[e.name] && UI.entities[e.name].label_field) || e.label_field;
+
+// ---------------------------------------------------------------------------- formatting
+
+const THIS_YEAR = new Date().getFullYear();
+const DATE_FMT = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+const DAY_TIME_FMT = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const FULL_TIME_FMT = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+const MONEY_NAME = /(^|_)(price|prices|total|subtotal|amount|fee|fees|cost|costs|balance|due|paid|salary|budget|fine|fines|charge|revenue|payment|deposit|escrow|refund|tax|wage|income|spend|spent)(_|$)/;
+let money;
+try {
+  money = new Intl.NumberFormat(undefined, { style: "currency", currency: UI.currency || "USD" });
+} catch {
+  money = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" });
+}
+const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+
+/** A date the way people write it: "28 Oct 2026", or "28 Oct, 3:00 PM" for a time this year. */
+function formatDate(value, type) {
+  const d = new Date(type === "date" ? `${String(value).slice(0, 10)}T00:00:00` : value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  if (type === "date") return DATE_FMT.format(d);
+  return (d.getFullYear() === THIS_YEAR ? DAY_TIME_FMT : FULL_TIME_FMT).format(d);
+}
+
+/** How a number field is shown: the UI's choice ("Entity.field"), else money when its name says so. */
+function formatOf(field, entityName) {
+  const chosen = UI.formats && UI.formats[`${entityName}.${field.name}`];
+  if (chosen) return chosen;
+  return (field.type === "decimal" || field.type === "float") && MONEY_NAME.test(field.name) ? "currency" : "plain";
+}
+
+/** Any value as plain text (labels, dropdowns, CSV, the calendar). */
+function formatText(value, field, entityName) {
+  if (value === null || value === undefined || value === "") return "";
+  if (!field) return String(value);
+  if (field.type === "bool") return value ? "Yes" : "No";
+  if (field.type === "json") return JSON.stringify(value);
+  if (field.type === "date" || field.type === "datetime") return formatDate(value, field.type);
+  if (field.choices && field.choices.length) return title(String(value));
+  if (["int", "float", "decimal"].includes(field.type) && !field.references) {
+    const n = Number(value);
+    if (Number.isNaN(n)) return String(value);
+    const kind = formatOf(field, entityName);
+    if (kind === "currency") return money.format(n);
+    if (kind === "percent") return `${number.format(n <= 1 && field.type !== "int" ? n * 100 : n)}%`;
+    if (kind === "duration") return n >= 60 ? `${Math.floor(n / 60)} h ${n % 60 ? `${Math.round(n % 60)} min` : ""}`.trim() : `${n} min`;
+    return number.format(n);
+  }
   return String(value);
 }
 
-function rowLabel(row) {
-  if (!row) return "";
-  const text = Object.entries(row).find(([k, v]) => typeof v === "string" && !["created_at", "status"].includes(k));
-  return text ? text[1] : `#${row.id}`;
+function display(value, field, entityName) {
+  if (value === null || value === undefined || value === "") return html`<span className="text-slate-300">—</span>`;
+  if (field && field.type === "bool") return value ? html`<span className="text-emerald-600">✓</span>` : html`<span className="text-slate-300">–</span>`;
+  if (field && field.type === "json") return html`<code className="text-xs text-slate-500">${JSON.stringify(value).slice(0, 60)}</code>`;
+  if (field && field.choices && field.choices.length) return html`<${Badge} text=${value} />`;
+  const text = formatText(value, field, entityName);
+  if (field && field.type === "text" && text.length > 60) return html`<span title=${text}>${text.slice(0, 60)}…</span>`;
+  return text;
 }
+
+/** How a row is named in lists and dropdowns: its name-like field, else "Appointment #3 · 28 Oct, 3:00 PM". */
+function rowLabel(row, entity) {
+  if (!row) return "";
+  const e = typeof entity === "string" ? entityByName[entity] : entity;
+  if (!e) {
+    const text = Object.entries(row).find(([k, v]) => typeof v === "string" && !["created_at", "status"].includes(k));
+    return text ? text[1] : `#${row.id}`;
+  }
+  const chosen = entityLabelField(e);
+  if (chosen && row[chosen] !== null && row[chosen] !== undefined && row[chosen] !== "") return formatText(row[chosen], fieldOf(e, chosen), e.name);
+  const when = e.fields.find((f) => (f.type === "date" || f.type === "datetime") && row[f.name]);
+  return `${title(e.name)} #${row.id}${when ? ` · ${formatDate(row[when.name], when.type)}` : ""}`;
+}
+
+/** Every row of a table (pages of 100), up to `cap`: for charts, boards, calendars and CSV. */
+async function fetchAll(table, cap = 500) {
+  const rows = [];
+  for (let skip = 0; skip < cap; skip += 100) {
+    const { data, total } = await api("GET", `${table}/?skip=${skip}&limit=100`);
+    rows.push(...data);
+    if (data.length < 100 || (!Number.isNaN(total) && rows.length >= total)) break;
+  }
+  return rows;
+}
+
+/** Whether this user may run an action on this row: its roles, and the states it applies in. */
+function allowed(action, row, me) {
+  if (action.admin_only && !(me && me.is_admin)) return false;
+  if ((action.roles || []).length && !(me && (me.is_admin || action.roles.includes(me.role)))) return false;
+  if (row && action.when && !action.when.states.includes(row[action.when.field])) return false;
+  return true;
+}
+
+const DESTRUCTIVE = /^(void|cancel|delete|remove|reject|refund|archive|close|suspend|withdraw|decline|terminate)/;
 
 // ---------------------------------------------------------------------------- small building blocks
 
+const BADGE = {
+  green: "bg-emerald-100 text-emerald-700", grey: "bg-slate-100 text-slate-600", red: "bg-rose-100 text-rose-700",
+  amber: "bg-amber-100 text-amber-800", blue: "bg-sky-100 text-sky-700", violet: "bg-violet-100 text-violet-700",
+};
+// Status values coloured by what they mean (the UI may override any of them: ui.json status_colors).
+const MEANING = [
+  [/^(paid|done|active|complete|completed|approved|accepted|delivered|shipped|resolved|available|released|returned|checked_in|in_stock|won|published|confirmed|success|succeeded|settled|funded|online|idle|healthy|passed)$/, "green"],
+  [/^(void|voided|cancel+ed|archived|inactive|withdrawn|expired|no_show|retired|closed|offline|skipped|low)$/, "grey"],
+  [/^(overdue|failed|rejected|lost|blocked|suspended|disputed|critical|error|out_of_stock|late|urgent|declined)$/, "red"],
+  [/^(pending|draft|booked|open|todo|backlog|new|waiting|requested|reserved|in_review|review|scheduled|submitted|high|on_hold|issued|bidding)$/, "amber"],
+  [/^(in_progress|running|busy|processing|ongoing|medium|assigned|in_transit|borrowed|on_loan|started)$/, "blue"],
+];
+
+function badgeColor(value) {
+  const v = String(value).toLowerCase();
+  if (UI.status_colors && UI.status_colors[v]) return BADGE[UI.status_colors[v]];
+  const hit = MEANING.find(([re]) => re.test(v));
+  if (hit) return BADGE[hit[1]];
+  const palette = Object.values(BADGE);
+  return palette[[...v].reduce((a, c) => a + c.charCodeAt(0), 0) % palette.length];
+}
+
 function Badge({ text }) {
-  const palette = ["bg-sky-100 text-sky-700", "bg-emerald-100 text-emerald-700", "bg-amber-100 text-amber-700",
-    "bg-violet-100 text-violet-700", "bg-rose-100 text-rose-700", "bg-slate-100 text-slate-700"];
-  const i = [...String(text)].reduce((a, c) => a + c.charCodeAt(0), 0) % palette.length;
-  return html`<span className=${`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${palette[i]}`}>${text}</span>`;
+  return html`<span className=${`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${badgeColor(text)}`}>${pretty(String(text))}</span>`;
 }
 
 function Button({ children, onClick, kind = "primary", type = "button", disabled, small }) {
@@ -195,11 +298,11 @@ function FieldInput({ field, value, onChange, options, error }) {
   if (field.references) {
     input = html`<select className=${base} value=${value ?? ""} onChange=${(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}>
       <option value="">Choose ${pretty(field.name)}…</option>
-      ${(options || []).map((o) => html`<option key=${o.id} value=${o.id}>#${o.id} ${rowLabel(o)}</option>`)}
+      ${(options || []).map((o) => html`<option key=${o.id} value=${o.id}>${rowLabel(o, field.references)}</option>`)}
     </select>`;
   } else if (field.choices && field.choices.length) {
     input = html`<select className=${base} value=${value ?? ""} onChange=${(e) => onChange(e.target.value || null)}>
-      <option value="">Choose…</option>${field.choices.map((c) => html`<option key=${c} value=${c}>${c}</option>`)}
+      <option value="">Choose…</option>${field.choices.map((c) => html`<option key=${c} value=${c}>${title(c)}</option>`)}
     </select>`;
   } else if (field.type === "bool") {
     input = html`<label className="mt-2 flex items-center gap-2 text-sm text-slate-600">
@@ -275,7 +378,7 @@ function ActionForm({ entity, action, row, options, onClose, onDone, toast }) {
   }
   return html`<div className="fixed inset-0 z-40 grid place-items-center bg-slate-900/30 p-4 backdrop-blur-[1px]" onClick=${onClose}>
     <form onSubmit=${submit} onClick=${(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
-      <h2 className="text-lg font-semibold capitalize">${pretty(action.name)}${row ? html` <span className="text-slate-400">· ${rowLabel(row) || `#${row.id}`}</span>` : ""}</h2>
+      <h2 className="text-lg font-semibold"><span className="capitalize">${pretty(action.name)}</span>${row ? html` <span className="text-slate-400">· ${rowLabel(row, entity.name) || `#${row.id}`}</span>` : ""}</h2>
       ${action.description && html`<p className="mt-1 text-sm text-slate-500">${action.description}</p>`}
       <div className="mt-4 space-y-4">
         ${action.inputs.map((f) => html`<${FieldInput} key=${f.name} field=${f} value=${form[f.name]} error=${errors[f.name]}
@@ -351,6 +454,141 @@ function useOptions(entity, me) {
   return options;
 }
 
+/** The status field with a workflow (kanban columns), and the date a row happens on (calendar). */
+const machineOf = (e) => e.fields.find((f) => f.choices && f.choices.length && f.transitions && Object.keys(f.transitions).length);
+const NOT_EVENTS = /birth|dob|born|created|updated/;
+const EVENT_WORDS = /start|scheduled|due|date|_at|time|day|deadline|when/;
+function whenOf(e) {
+  const dated = e.fields.filter((f) => (f.type === "date" || f.type === "datetime") && !NOT_EVENTS.test(f.name));
+  return dated.find((f) => EVENT_WORDS.test(f.name)) || dated[0];
+}
+
+function viewsOf(e) {
+  const chosen = (UI.entities && UI.entities[e.name] && UI.entities[e.name].views) || [];
+  const auto = ["table", ...(machineOf(e) ? ["kanban"] : []), ...(whenOf(e) ? ["calendar"] : [])];
+  const views = (chosen.length ? chosen : auto).filter((v) => v === "table" || (v === "kanban" && machineOf(e)) || (v === "calendar" && whenOf(e)));
+  return views.includes("table") ? views : ["table", ...views];
+}
+
+const VIEW_NAME = { table: "☰ Table", kanban: "▥ Board", calendar: "▦ Calendar" };
+
+/** Two short facts about a row for cards: its first fields that are not its name or its status. */
+function cardFacts(entity, row, options, skip) {
+  return entity.fields
+    .filter((f) => !skip.includes(f.name) && f.type !== "text" && f.type !== "json" && row[f.name] !== null && row[f.name] !== undefined && row[f.name] !== "")
+    .slice(0, 2)
+    .map((f) => `${title(f.name)}: ${f.references ? rowLabel((options[f.references] || []).find((o) => o.id === row[f.name]), f.references) || `#${row[f.name]}` : formatText(row[f.name], f, entity.name)}`);
+}
+
+function Kanban({ entity, field, options, tick, onOpen, onMove, toast }) {
+  const [rows, setRows] = useState(null);
+  const [drag, setDrag] = useState(null);
+  useEffect(() => {
+    fetchAll(entity.table).then(setRows, (e) => { toast(e.message, "error"); setRows([]); });
+  }, [entity, tick, toast]);
+  if (!rows) return html`<div className="py-14 text-center text-sm text-slate-400">Loading the board…</div>`;
+  const can = (row, to) => (field.transitions[row[field.name]] || []).includes(to);
+  const skip = [entityLabelField(entity), field.name].filter(Boolean);
+  return html`<div className="flex gap-4 overflow-x-auto pb-3">
+    ${field.choices.map((state) => {
+      const items = rows.filter((r) => r[field.name] === state);
+      const ok = !!drag && can(drag, state);
+      return html`<div key=${state} data-column=${state}
+        onDragOver=${(e) => { if (ok) e.preventDefault(); }}
+        onDrop=${(e) => { e.preventDefault(); if (ok) onMove(drag, field, state); setDrag(null); }}
+        className=${`w-72 shrink-0 rounded-xl p-3 transition ${drag ? (ok ? `bg-${ACCENT}-50 ring-2 ring-${ACCENT}-600` : "bg-slate-100 opacity-50") : "bg-slate-100"}`}>
+        <div className="mb-3 flex items-center justify-between px-1"><${Badge} text=${state} /><span className="text-xs font-medium text-slate-500">${items.length}</span></div>
+        <div className="min-h-[60px] space-y-2">
+          ${items.length === 0 && html`<p className="px-1 text-xs text-slate-400">${drag ? (ok ? "Drop here" : "Not allowed from here") : "Empty"}</p>`}
+          ${items.map((row) => html`<div key=${row.id} draggable=${true} onDragStart=${() => setDrag(row)} onDragEnd=${() => setDrag(null)}
+            onClick=${() => onOpen(row)} className="cursor-grab rounded-lg bg-white p-3 text-sm shadow-sm ring-1 ring-slate-200 hover:ring-slate-300 active:cursor-grabbing">
+            <div className="font-medium text-slate-800">${rowLabel(row, entity)}</div>
+            ${cardFacts(entity, row, options, skip).map((t) => html`<div key=${t} className="mt-0.5 truncate text-xs text-slate-500">${t}</div>`)}
+            ${(field.transitions[state] || []).length > 0 && html`<div className="mt-2 flex flex-wrap gap-1">
+              ${field.transitions[state].map((to) => html`<button key=${to} onClick=${(e) => { e.stopPropagation(); onMove(row, field, to); }}
+                className="rounded-md border border-slate-200 px-1.5 py-0.5 text-[11px] text-slate-600 hover:bg-slate-50">→ ${pretty(to)}</button>`)}
+            </div>`}
+          </div>`)}
+        </div>
+      </div>`;
+    })}
+  </div>`;
+}
+
+const pad = (n) => String(n).padStart(2, "0");
+const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const rowDay = (row, field) => (field.type === "date" ? String(row[field.name]).slice(0, 10) : dayKey(new Date(row[field.name])));
+const MONTH_FMT = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
+const WEEKDAY_FMT = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+const TIME_FMT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** A row's short name for a calendar chip: its own name, else who or what it is about (a patient, a doctor). */
+function shortLabel(entity, row, options) {
+  if (entityLabelField(entity)) return rowLabel(row, entity);
+  const ref = entity.fields.find((f) => f.references && f.references !== "User" && row[f.name] != null && options[f.references]);
+  const other = ref && (options[ref.references] || []).find((o) => o.id === row[ref.name]);
+  return other ? rowLabel(other, ref.references) : `${title(entity.name)} #${row.id}`;
+}
+
+function CalendarView({ entity, field, options, tick, onOpen, toast }) {
+  const [rows, setRows] = useState(null);
+  const [month, setMonth] = useState(null);
+  useEffect(() => {
+    fetchAll(entity.table).then(setRows, (e) => { toast(e.message, "error"); setRows([]); });
+  }, [entity, tick, toast]);
+  if (!rows) return html`<div className="py-14 text-center text-sm text-slate-400">Loading the calendar…</div>`;
+  const dated = rows.filter((r) => r[field.name]);
+  // Open on the month of the next upcoming row (or the latest one), so there is something to see.
+  const today = dayKey(new Date());
+  const days = dated.map((r) => rowDay(r, field)).sort();
+  const focus = days.find((d) => d >= today) || days[days.length - 1] || today;
+  const shown = month || new Date(`${focus.slice(0, 7)}-01T00:00:00`);
+  const first = new Date(shown.getFullYear(), shown.getMonth(), 1);
+  const start = new Date(first);
+  start.setDate(1 - ((first.getDay() + 6) % 7));  // weeks start on Monday
+  const cells = Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+  const byDay = {};
+  for (const r of dated) (byDay[rowDay(r, field)] = byDay[rowDay(r, field)] || []).push(r);
+  const go = (n) => setMonth(new Date(shown.getFullYear(), shown.getMonth() + n, 1));
+  const inMonth = dated.filter((r) => rowDay(r, field).startsWith(dayKey(first).slice(0, 7))).sort((a, b) => String(a[field.name]).localeCompare(String(b[field.name])));
+  const chip = (r) => html`<button key=${r.id} onClick=${() => onOpen(r)} title=${rowLabel(r, entity)}
+    className=${`block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] bg-${ACCENT}-50 text-${ACCENT}-700 hover:bg-slate-100`}>
+    ${field.type === "datetime" ? `${TIME_FMT.format(new Date(r[field.name]))} ` : ""}${shortLabel(entity, r, options)}</button>`;
+  return html`<div className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+    <div className="mb-3 flex items-center gap-2">
+      <h2 className="text-lg font-semibold">${MONTH_FMT.format(first)}</h2>
+      <span className="text-xs text-slate-400">by ${pretty(field.name)}</span>
+      <div className="ml-auto flex gap-1">
+        <${Button} small kind="outline" onClick=${() => go(-1)}>‹</${Button}>
+        <${Button} small kind="outline" onClick=${() => setMonth(new Date())}>Today</${Button}>
+        <${Button} small kind="outline" onClick=${() => go(1)}>›</${Button}>
+      </div>
+    </div>
+    <div className="hidden grid-cols-7 gap-px overflow-hidden rounded-lg bg-slate-200 text-xs md:grid">
+      ${cells.slice(0, 7).map((d) => html`<div key=${"h" + d.getDay()} className="bg-slate-50 px-2 py-1.5 font-medium text-slate-500">${WEEKDAY_FMT.format(d)}</div>`)}
+      ${cells.map((d) => {
+        const key = dayKey(d);
+        const items = byDay[key] || [];
+        return html`<div key=${key} className=${`min-h-[92px] space-y-0.5 bg-white p-1.5 ${d.getMonth() === first.getMonth() ? "" : "bg-slate-50 text-slate-300"}`}>
+          <div className=${`mb-0.5 text-right ${key === today ? `font-bold text-${ACCENT}-600` : "text-slate-400"}`}>${d.getDate()}</div>
+          ${items.slice(0, 3).map(chip)}
+          ${items.length > 3 && html`<div className="px-1 text-[11px] text-slate-400">+${items.length - 3} more</div>`}
+        </div>`;
+      })}
+    </div>
+    <ul className="space-y-1 md:hidden">
+      ${inMonth.length === 0 && html`<li className="py-6 text-center text-sm text-slate-400">Nothing this month.</li>`}
+      ${inMonth.map((r) => html`<li key=${r.id} className="flex items-center gap-2 text-sm">
+        <span className="w-24 shrink-0 text-xs text-slate-500">${formatDate(r[field.name], field.type)}</span>${chip(r)}</li>`)}
+    </ul>
+  </div>`;
+}
+
+function csvCell(value) {
+  const text = value === null || value === undefined ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
 function EntityPage({ entity, me, toast }) {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
@@ -359,6 +597,11 @@ function EntityPage({ entity, me, toast }) {
   const [editing, setEditing] = useState(null);
   const [acting, setActing] = useState(null);  // an action waiting for its inputs
   const [live, setLive] = useState(false);
+  const [tick, setTick] = useState(0);  // reloads the board and the calendar
+  const views = viewsOf(entity);
+  const viewKey = `view:${CFG.project}:${entity.name}`;
+  const [view, setViewState] = useState(() => (views.includes(localStorage.getItem(viewKey)) ? localStorage.getItem(viewKey) : "table"));
+  const setView = (v) => { localStorage.setItem(viewKey, v); setViewState(v); };
   const options = useOptions(entity, me);
   const size = 20;
   const columns = entity.fields.filter((f) => f.type !== "text").slice(0, 6);
@@ -373,6 +616,7 @@ function EntityPage({ entity, me, toast }) {
     } catch (e) {
       toast(e.message, "error");
     }
+    setTick((t) => t + 1);
   }, [entity, page, q, toast]);
 
   useEffect(() => {
@@ -390,10 +634,10 @@ function EntityPage({ entity, me, toast }) {
   }, [entity, load]);
 
   async function remove(row) {
-    if (!confirm(`Delete ${entity.name} #${row.id}?`)) return;
+    if (!confirm(`Delete ${rowLabel(row, entity)}?`)) return;
     try {
       await api("DELETE", `${entity.table}/${row.id}`);
-      toast(`${entity.name} deleted`);
+      toast(`${title(entity.name)} deleted`);
       load();
     } catch (e) {
       toast(e.message, "error");
@@ -403,7 +647,7 @@ function EntityPage({ entity, me, toast }) {
   async function move(row, field, to) {
     try {
       await api("PATCH", `${entity.table}/${row.id}`, { [field.name]: to });
-      toast(`${pretty(field.name)} → ${to}`);
+      toast(`${rowLabel(row, entity)} → ${pretty(to)}`);
       load();
     } catch (e) {
       toast(e.message, "error");
@@ -415,6 +659,7 @@ function EntityPage({ entity, me, toast }) {
       setActing({ action, row });  // ask for its inputs first (ActionForm)
       return;
     }
+    if (DESTRUCTIVE.test(action.name) && !confirm(`${title(action.name)} ${row ? rowLabel(row, entity) : labelOf(entity).toLowerCase()}?`)) return;
     const path = `${entity.table}${action.path.replace("{item_id}", row ? row.id : "")}`;
     try {
       const { data } = await api(action.method, path, action.method === "POST" ? {} : undefined);
@@ -425,9 +670,29 @@ function EntityPage({ entity, me, toast }) {
     }
   }
 
+  async function exportCsv() {
+    try {
+      const all = await fetchAll(entity.table, 5000);
+      const names = ["id", ...entity.fields.map((f) => f.name)];
+      const label = (f, v) => (f && f.references ? rowLabel((options[f.references] || []).find((o) => o.id === v), f.references) || v : v);
+      const lines = [names.map((n) => csvCell(title(n))).join(","),
+        ...all.map((r) => names.map((n) => csvCell(label(fieldOf(entity, n), r[n]))).join(","))];
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+      link.download = `${entity.table}.csv`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      toast(`Exported ${all.length} ${labelOf(entity).toLowerCase()}`);
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
   const machines = entity.fields.filter((f) => f.transitions && Object.keys(f.transitions).length);
   const itemActions = entity.actions.filter((a) => a.path.startsWith("/{item_id}"));
-  const listActions = entity.actions.filter((a) => !a.path.startsWith("/{item_id}"));
+  const listActions = entity.actions.filter((a) => !a.path.startsWith("/{item_id}") && allowed(a, null, me));
+  // A named transition ("mark paid") replaces the plain "→ paid" button for the same move.
+  const named = new Set(itemActions.filter((a) => a.kind === "transition").map((a) => `${a.field}:${a.target}`));
 
   return html`<div>
     <div className="mb-5 flex flex-wrap items-center gap-3">
@@ -440,37 +705,51 @@ function EntityPage({ entity, me, toast }) {
       </div>
       <div className="ml-auto flex flex-wrap gap-2">
         ${listActions.map((a) => html`<${Button} key=${a.name} kind="outline" onClick=${() => run(a)}>⚙ ${pretty(a.name)}</${Button}>`)}
-        <${Button} onClick=${() => setEditing({})}>+ New ${entity.name}</${Button}>
+        <${Button} kind="outline" onClick=${exportCsv}>Export CSV</${Button}>
+        <${Button} onClick=${() => setEditing({})}>+ New ${title(entity.name)}</${Button}>
       </div>
     </div>
-    ${entity.search && html`<input placeholder=${`Search ${pretty(entity.search)}…`} value=${q}
-      onInput=${(e) => { setQ(e.target.value); setPage(0); }}
-      className="mb-4 w-full max-w-sm rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400" />`}
-    <div className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      ${views.length > 1 && html`<div role="tablist" aria-label="View" className="flex rounded-lg bg-slate-100 p-0.5 text-sm">
+        ${views.map((v) => html`<button key=${v} role="tab" aria-selected=${view === v} onClick=${() => setView(v)}
+          className=${`rounded-md px-3 py-1.5 ${view === v ? "bg-white font-medium text-slate-800 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>${VIEW_NAME[v]}</button>`)}
+      </div>`}
+      ${view === "table" && entity.search && html`<input placeholder=${`Search ${pretty(entity.search)}…`} value=${q}
+        onInput=${(e) => { setQ(e.target.value); setPage(0); }}
+        className="w-full max-w-sm rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400" />`}
+    </div>
+    ${view === "kanban" && html`<${Kanban} entity=${entity} field=${machineOf(entity)} options=${options} tick=${tick}
+      onOpen=${(row) => setEditing(row)} onMove=${move} toast=${toast} />`}
+    ${view === "calendar" && html`<${CalendarView} entity=${entity} field=${whenOf(entity)} options=${options} tick=${tick}
+      onOpen=${(row) => setEditing(row)} toast=${toast} />`}
+    ${view === "table" && html`<div className="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
       <table className="w-full text-left text-sm">
         <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
           <tr><th className="px-4 py-3">#</th>${columns.map((f) => html`<th key=${f.name} className="px-4 py-3">${pretty(f.name)}</th>`)}<th></th></tr>
         </thead>
         <tbody>
           ${rows.length === 0 && html`<tr><td colSpan=${columns.length + 2} className="px-4 py-14 text-center text-slate-400">
-            Nothing here yet. <button className=${`font-medium text-${ACCENT}-600`} onClick=${() => setEditing({})}>Create the first ${entity.name.toLowerCase()}</button>
+            Nothing here yet. <button className=${`font-medium text-${ACCENT}-600`} onClick=${() => setEditing({})}>Create the first ${pretty(entity.name).toLowerCase()}</button>
           </td></tr>`}
           ${rows.map((row) => html`<tr key=${row.id} className="border-t border-slate-100 hover:bg-slate-50/60">
             <td className="px-4 py-3 font-mono text-xs text-slate-400">${row.id}</td>
-            ${columns.map((f) => html`<td key=${f.name} className="max-w-[220px] truncate px-4 py-3">
-              ${f.references ? html`<span className="text-slate-600">${rowLabel((options[f.references] || []).find((o) => o.id === row[f.name])) || display(row[f.name], f)}</span>` : display(row[f.name], f)}
+            ${columns.map((f) => html`<td key=${f.name} className=${`max-w-[220px] truncate px-4 py-3 ${formatOf(f, entity.name) === "currency" ? "tabular-nums" : ""}`}>
+              ${f.references
+                ? html`<span className="text-slate-600">${rowLabel((options[f.references] || []).find((o) => o.id === row[f.name]), f.references) || display(row[f.name], f, entity.name)}</span>`
+                : display(row[f.name], f, entity.name)}
             </td>`)}
             <td className="whitespace-nowrap px-4 py-2 text-right">
-              ${machines.flatMap((f) => (f.transitions[row[f.name]] || []).map((to) => html`<${Button} key=${f.name + to} small kind="outline" onClick=${() => move(row, f, to)}>→ ${to}</${Button}>`))}
-              ${itemActions.map((a) => html`<${Button} key=${a.name} small kind="outline" onClick=${() => run(a, row)}>${pretty(a.name)}</${Button}>`)}
+              ${machines.flatMap((f) => (f.transitions[row[f.name]] || []).filter((to) => !named.has(`${f.name}:${to}`))
+                .map((to) => html`<${Button} key=${f.name + to} small kind="outline" onClick=${() => move(row, f, to)}>→ ${pretty(to)}</${Button}>`))}
+              ${itemActions.filter((a) => allowed(a, row, me)).map((a) => html`<${Button} key=${a.name} small kind="outline" onClick=${() => run(a, row)}>${pretty(a.name)}</${Button}>`)}
               <${Button} small kind="ghost" onClick=${() => setEditing(row)}>Edit</${Button}>
               <${Button} small kind="danger" onClick=${() => remove(row)}>Delete</${Button}>
             </td>
           </tr>`)}
         </tbody>
       </table>
-    </div>
-    ${total > size && html`<div className="mt-3 flex items-center justify-end gap-2 text-sm text-slate-500">
+    </div>`}
+    ${view === "table" && total > size && html`<div className="mt-3 flex items-center justify-end gap-2 text-sm text-slate-500">
       <${Button} small kind="outline" disabled=${page === 0} onClick=${() => setPage(page - 1)}>Previous</${Button}>
       <span>${page * size + 1}–${Math.min(total, (page + 1) * size)} of ${total}</span>
       <${Button} small kind="outline" disabled=${(page + 1) * size >= total} onClick=${() => setPage(page + 1)}>Next</${Button}>
@@ -528,21 +807,113 @@ function GettingStarted() {
   </div>`;
 }
 
+// ---------------------------------------------------------------------------- charts (inline SVG, no library)
+
+const CHART_COLORS = ["#6366f1", "#10b981", "#f59e0b", "#0ea5e9", "#f43f5e", "#8b5cf6", "#14b8a6", "#64748b"];
+const HEX = { green: "#10b981", grey: "#94a3b8", red: "#f43f5e", amber: "#f59e0b", blue: "#0ea5e9", violet: "#8b5cf6" };
+
+/** A colour per value: by meaning for status values (paid is green), otherwise from a palette. */
+function colorOf(value, i) {
+  const v = String(value).toLowerCase();
+  const named = (UI.status_colors && UI.status_colors[v]) || (MEANING.find(([re]) => re.test(v)) || [])[1];
+  return named ? HEX[named] : CHART_COLORS[i % CHART_COLORS.length];
+}
+
+function Donut({ counts }) {
+  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const sum = entries.reduce((a, [, n]) => a + n, 0);
+  if (!sum) return html`<p className="mt-3 text-sm text-slate-400">No data yet</p>`;
+  const r = 15.915;  // a circumference of 100, so dash lengths are percentages
+  let offset = 25;
+  return html`<div className="mt-3 flex items-center gap-4">
+    <svg viewBox="0 0 42 42" className="h-24 w-24 shrink-0" role="img" aria-label="Donut chart">
+      <circle cx="21" cy="21" r=${r} fill="none" stroke="#f1f5f9" strokeWidth="6" />
+      ${entries.map(([k, n], i) => {
+        const pct = (n / sum) * 100;
+        const el = html`<circle key=${k} cx="21" cy="21" r=${r} fill="none" stroke=${colorOf(k, i)} strokeWidth="6"
+          strokeDasharray=${`${pct} ${100 - pct}`} strokeDashoffset=${offset} />`;
+        offset -= pct;
+        return el;
+      })}
+      <text x="21" y="23.5" textAnchor="middle" className="fill-slate-700" style=${{ fontSize: "7px", fontWeight: 600 }}>${sum}</text>
+    </svg>
+    <ul className="min-w-0 space-y-1 text-xs">
+      ${entries.slice(0, 6).map(([k, n], i) => html`<li key=${k} className="flex items-center gap-1.5">
+        <span className="h-2 w-2 shrink-0 rounded-full" style=${{ background: colorOf(k, i) }}></span>
+        <span className="truncate text-slate-600">${pretty(String(k))}</span><span className="ml-auto pl-2 font-medium text-slate-800">${n}</span></li>`)}
+    </ul>
+  </div>`;
+}
+
+function Bars({ counts }) {
+  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const max = Math.max(1, ...entries.map(([, n]) => n));
+  if (!entries.length) return html`<p className="mt-3 text-sm text-slate-400">No data yet</p>`;
+  return html`<svg viewBox=${`0 0 300 ${entries.length * 22}`} className="mt-3 w-full" role="img" aria-label="Bar chart">
+    ${entries.map(([k, n], i) => html`<g key=${k} transform=${`translate(0 ${i * 22})`}>
+      <text x="0" y="13" className="fill-slate-500" style=${{ fontSize: "10px" }}>${pretty(String(k)).slice(0, 16)}</text>
+      <rect x="95" y="3" height="13" rx="3" width=${Math.max(2, (n / max) * 175)} fill=${colorOf(k, i)} />
+      <text x=${100 + (n / max) * 175} y="13" className="fill-slate-700" style=${{ fontSize: "10px", fontWeight: 600 }}>${n}</text>
+    </g>`)}
+  </svg>`;
+}
+
+function Trend({ points }) {
+  if (points.length < 2) return html`<p className="mt-3 text-sm text-slate-400">Not enough dates yet</p>`;
+  const max = Math.max(1, ...points.map((p) => p.n));
+  const x = (i) => (i / (points.length - 1)) * 290 + 5;
+  const y = (n) => 70 - (n / max) * 60;
+  const line = points.map((p, i) => `${x(i)},${y(p.n)}`).join(" ");
+  const color = HEX[{ indigo: "violet", violet: "violet", emerald: "green", sky: "blue", rose: "red", amber: "amber", teal: "green", slate: "grey" }[ACCENT] || "blue"];
+  return html`<div className="mt-3">
+    <svg viewBox="0 0 300 76" className="w-full" role="img" aria-label="Line chart">
+      <polygon points=${`5,70 ${line} 295,70`} fill=${color} opacity="0.12" />
+      <polyline points=${line} fill="none" stroke=${color} strokeWidth="2" strokeLinejoin="round" />
+      ${points.map((p, i) => html`<circle key=${p.label} cx=${x(i)} cy=${y(p.n)} r="2" fill=${color}><title>${p.label}: ${p.n}</title></circle>`)}
+    </svg>
+    <div className="flex justify-between text-[10px] text-slate-400"><span>${points[0].label}</span><span>${points[points.length - 1].label}</span></div>
+  </div>`;
+}
+
+/** Rows per day (or per week when the dates span more than two months). */
+function overTime(rows, field) {
+  const days = rows.filter((r) => r[field.name]).map((r) => rowDay(r, field)).sort();
+  if (!days.length) return [];
+  const first = new Date(`${days[0]}T00:00:00`);
+  const span = (new Date(`${days[days.length - 1]}T00:00:00`) - first) / 86400000;
+  const step = span > 62 ? 7 : 1;
+  const buckets = new Map();
+  for (const d of days) {
+    const n = Math.floor((new Date(`${d}T00:00:00`) - first) / 86400000 / step);
+    buckets.set(n, (buckets.get(n) || 0) + 1);
+  }
+  const last = Math.max(...buckets.keys());
+  const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
+  return Array.from({ length: last + 1 }, (_, n) => ({
+    label: fmt.format(new Date(first.getTime() + n * step * 86400000)), n: buckets.get(n) || 0,
+  }));
+}
+
 function Dashboard({ toast }) {
   const [values, setValues] = useState({});
   const cards = (UI.dashboard && UI.dashboard.length ? UI.dashboard : CFG.entities.slice(0, 4).map((e) => ({ title: labelOf(e), entity: e.name })))
     .filter((c) => entityByName[c.entity]);
+  const kindOf = (card) => card.chart || (card.over_time ? "line" : card.group_by ? "bar" : "number");
   useEffect(() => {
     (async () => {
       const out = {};
+      const rowsOf = {};  // one fetch per table, shared by its cards
       for (const [i, card] of cards.entries()) {
         const e = entityByName[card.entity];
         try {
-          if (card.group_by) {
-            const { data } = await api("GET", `${e.table}/?limit=100`);
-            const counts = {};
-            for (const row of data) counts[row[card.group_by]] = (counts[row[card.group_by]] || 0) + 1;
-            out[i] = counts;
+          if (card.group_by || card.over_time) {
+            rowsOf[e.table] = rowsOf[e.table] || await fetchAll(e.table);
+            if (card.over_time) out[i] = overTime(rowsOf[e.table], fieldOf(e, card.over_time) || { name: card.over_time, type: "date" });
+            else {
+              const counts = {};
+              for (const row of rowsOf[e.table]) counts[row[card.group_by]] = (counts[row[card.group_by]] || 0) + 1;
+              out[i] = counts;
+            }
           } else {
             const { data, total } = await api("GET", `${e.table}/?limit=1`);
             out[i] = Number.isNaN(total) ? data.length : total;
@@ -559,14 +930,21 @@ function Dashboard({ toast }) {
     <p className="mb-6 text-sm text-slate-500">${UI.tagline || CFG.description || ""}</p>
     <${GettingStarted} />
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      ${cards.map((card, i) => html`<a key=${i} href=${`#/${entityByName[card.entity].table}`}
-        className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200 transition hover:shadow-md">
-        <div className="text-sm text-slate-500">${card.title}</div>
-        ${card.group_by && typeof values[i] === "object"
-          ? html`<div className="mt-3 flex flex-wrap gap-1.5">${Object.entries(values[i]).map(([k, n]) => html`<span key=${k} className="text-sm"><${Badge} text=${`${k}: ${n}`} /></span>`)}
-              ${Object.keys(values[i]).length === 0 && html`<span className="text-sm text-slate-400">No data yet</span>`}</div>`
-          : html`<div className="mt-2 text-3xl font-semibold tracking-tight">${values[i] ?? "…"}</div>`}
-      </a>`)}
+      ${cards.map((card, i) => {
+        const kind = kindOf(card);
+        const value = values[i];
+        const wide = kind !== "number";
+        return html`<a key=${i} href=${`#/${entityByName[card.entity].table}`} data-chart=${kind}
+          className=${`rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200 transition hover:shadow-md ${wide ? "sm:col-span-2" : ""}`}>
+          <div className="text-sm text-slate-500">${card.title}</div>
+          ${value === undefined ? html`<div className="mt-2 text-3xl font-semibold tracking-tight text-slate-300">…</div>`
+            : value === "–" ? html`<div className="mt-2 text-3xl font-semibold tracking-tight">–</div>`
+            : kind === "line" ? html`<${Trend} points=${value} />`
+            : kind === "donut" && typeof value === "object" ? html`<${Donut} counts=${value} />`
+            : typeof value === "object" ? html`<${Bars} counts=${value} />`
+            : html`<div className="mt-2 text-3xl font-semibold tracking-tight">${number.format(value)}</div>`}
+        </a>`;
+      })}
     </div>
     <div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       ${CFG.entities.map((e) => html`<a key=${e.name} href=${`#/${e.table}`} className="flex items-center gap-3 rounded-xl bg-white p-4 ring-1 ring-slate-200 hover:ring-slate-300">
@@ -593,7 +971,7 @@ function AuditPage({ toast }) {
           ${["When", "User", "Action", "Record"].map((h) => html`<th key=${h} className="px-4 py-2 font-medium">${h}</th>`)}
         </tr></thead>
         <tbody>${rows.map((r) => html`<tr key=${r.id} className="border-b border-slate-100">
-          <td className="px-4 py-2 text-slate-500">${new Date(r.created_at).toLocaleString()}</td>
+          <td className="px-4 py-2 text-slate-500">${formatDate(r.created_at, "datetime")}</td>
           <td className="px-4 py-2">${r.actor_id ?? "—"}</td>
           <td className="px-4 py-2"><${Badge} text=${r.action} /></td>
           <td className="px-4 py-2">${r.entity}${r.row_id ? ` #${r.row_id}` : ""}</td>

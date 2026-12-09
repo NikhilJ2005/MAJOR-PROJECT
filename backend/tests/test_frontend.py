@@ -54,3 +54,59 @@ def test_a_broken_ui_design_is_found_and_healed():
     assert values["status"] == "succeeded", values.get("report")
     assert [b["found_by"] for b in values["bugs"]] == ["frontend check"]
     assert "Ghost" not in values["files"][UI]
+
+
+def _clinic():
+    from agent import blueprints
+
+    return ProjectSpec.model_validate(blueprints.get("clinic")["spec"])
+
+
+def test_actions_only_apply_in_the_states_they_make_sense_in():
+    from agent.frontend import frontend_config
+
+    spec = _clinic()
+    invoice = next(e for e in frontend_config(spec)["entities"] if e["name"] == "Invoice")
+    when = {a["name"]: a["when"] for a in invoice["actions"]}
+    # A transition starts only where "transitions" lets it reach its target; other actions say so themselves.
+    assert when["mark_paid"] == {"field": "status", "states": ["open"]}
+    assert when["void"] == {"field": "status", "states": ["open"]}
+    assert when["pay"] == {"field": "status", "states": ["open"]}  # available_when in the blueprint
+    assert {a["name"]: a["target"] for a in invoice["actions"]}["mark_paid"] == "paid"
+
+
+def test_available_when_keeps_only_real_states():
+    raw = json.loads(json.dumps(_clinic().model_dump()))
+    pay = next(a for a in raw["actions"] if a["name"] == "pay")
+    pay["available_when"] = {"status": ["open", "imaginary"], "nope": ["x"]}
+    spec = ProjectSpec.model_validate(raw)
+    assert next(a for a in spec.actions if a.name == "pay").available_when == {"status": ["open"]}
+
+
+def test_rows_are_named_by_a_name_like_field_or_by_their_date():
+    from agent.frontend import default_ui, frontend_config
+
+    spec = _clinic()
+    labels = {e["name"]: e["label_field"] for e in frontend_config(spec)["entities"]}
+    assert labels["Doctor"] == "full_name"
+    assert labels["Appointment"] is None  # the app shows "Appointment #3 · 28 Oct, 3:00 PM"
+    views = {name: e["views"] for name, e in default_ui(spec)["entities"].items()}
+    assert views["Appointment"] == ["table", "kanban", "calendar"]
+    assert views["Patient"] == ["table"]  # a birth date is not an event: no calendar
+
+
+def test_contract_check_covers_views_charts_and_formats():
+    spec = _clinic()
+    files = render_project(spec)
+    assert check_frontend(files, spec) == []
+    ui = json.loads(files[UI])
+    ui["entities"]["Doctor"]["views"] = ["table", "kanban"]  # doctors have no workflow
+    ui["entities"]["Doctor"]["label_field"] = "nickname"
+    ui["dashboard"].append({"title": "Bad", "entity": "Invoice", "chart": "donut"})  # a donut needs group_by
+    ui["dashboard"].append({"title": "Worse", "entity": "Invoice", "over_time": "total", "chart": "line"})
+    ui["formats"] = {"Invoice.total": "currency", "Invoice.nothing": "percent"}
+    problems = check_frontend({**files, UI: json.dumps(ui)}, spec)
+    text = "\n".join(problems)
+    assert len(problems) == 5, text
+    for part in ("kanban", "label_field", "without group_by", "not a date", "formats.Invoice.nothing"):
+        assert part in text

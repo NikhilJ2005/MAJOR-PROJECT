@@ -113,6 +113,8 @@ Step 2, design:
   "amount" between two number fields of the same row; e.g. lock funds in escrow, reserve stock). Pattern
   actions are POST on "/{item_id}/<word>". Use "custom" only for logic no pattern covers (e.g. checkout that
   creates rows in several tables); then write precise rules with their error codes.
+- For a one-row action that is not a transition, set available_when to the states it makes sense in (e.g.
+  pay: {"status": ["issued", "overdue"]}), so the app hides its button elsewhere; its rules still refuse them.
 - Put every requirement id on the entity or action that covers it (requirement_ids); every requirement
   must be covered.
 - Leave "stack" empty: it is filled in for you. project_name is short snake_case."""
@@ -193,7 +195,13 @@ The app (React) is already written; you only choose its presentation:
 - accent: one of indigo, violet, emerald, sky, rose, amber, teal, slate (fit the domain).
 - entities: for EVERY entity name, a plural label, one emoji icon and a one-line description.
 - dashboard: 2-6 cards. Each card has a title and an existing entity name; add group_by only with a field
-  of that entity that has choices (e.g. status), to show counts per value.
+  of that entity that has choices (e.g. status), to show counts per value. chart: number (a count), bar or
+  donut (with group_by), line (with over_time: a date or datetime field, rows per day).
+- Optional per entity: label_field (the str field that names a row, e.g. name or title) and views
+  (table; kanban only if it has a status field with transitions; calendar only if it has a date field).
+- currency: the ISO code money is shown in, fitting the domain and place (USD, EUR, GBP, INR, …).
+- formats (optional, keyed "Entity.field"): currency, percent, duration or plain, for numbers whose meaning the
+  name does not show. status_colors (optional): green, grey, red, amber, blue or violet for status values.
 Use only entity and field names from the design."""
 
 UI_USER = """Application description:

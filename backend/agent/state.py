@@ -160,6 +160,12 @@ class ActionSpec(BaseModel):
     field: str | None = Field(default=None, description="transition/adjust/move: the field it changes")
     target: str | None = Field(default=None, description="transition: the new state; move: the field that receives")
     direction: Literal["add", "subtract"] = "add"
+    available_when: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="For a one-row action: the states it makes sense in, so the app only shows its button there, "
+        'e.g. {"status": ["issued", "overdue"]} for pay. Keys are fields with choices; leave empty when it always '
+        "applies (transitions work this out by themselves). Its rules must still refuse other states",
+    )
 
     @field_validator("name")
     @classmethod
@@ -463,8 +469,20 @@ def _clean_actions(actions: list[ActionSpec], entities: dict[str, EntitySpec]) -
         seen |= {key, route}
         _clean_action_inputs(a, set(entities))
         _clean_pattern(a, entities[a.entity])
+        _clean_available_when(a, entities[a.entity])
         out.append(a)
     return out
+
+
+def _clean_available_when(a: ActionSpec, ent: EntitySpec) -> None:
+    """Keep only conditions on fields with choices, and only values those fields can have."""
+    choices = {f.name: set(f.choices) for f in ent.fields if f.choices}
+    kept: dict[str, list[str]] = {}
+    for name, states in (a.available_when or {}).items():
+        valid = [s for s in states if s in choices.get(name, ())]
+        if valid and "{item_id}" in a.path:
+            kept[name] = list(dict.fromkeys(valid))
+    a.available_when = kept
 
 
 def _clean_action_inputs(a: ActionSpec, known: set[str]) -> None:
