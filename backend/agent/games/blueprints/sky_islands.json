@@ -1,0 +1,116 @@
+{
+ "id": "sky_islands",
+ "title": "Sky Islands",
+ "summary": "A 3D voxel archipelago: islands in a bright sea, crystals to mine, and flying for explorers.",
+ "prompt": "A 3D block world of islands in a sea: mine glowing crystals, build bridges between islands, and fly to explore.",
+ "spec": {
+  "kind": "game",
+  "title": "Sky Islands",
+  "tagline": "Hop between islands and mine the glow crystals.",
+  "description": "Islands scattered across a bright sea, with crystals hidden in the rock.",
+  "engine": "voxel",
+  "requirements": [
+   {
+    "id": "R1",
+    "text": "An island world with water between islands"
+   },
+   {
+    "id": "R2",
+    "text": "Collect 8 crystals"
+   },
+   {
+    "id": "R3",
+    "text": "Place 20 blocks (bridges)"
+   }
+  ],
+  "rules": [
+   "Every crystal is worth 20 points"
+  ],
+  "voxel": {
+   "size_x": 96,
+   "size_y": 40,
+   "size_z": 96,
+   "seed": 99,
+   "terrain": "islands",
+   "water_level": 12,
+   "trees": true,
+   "palette": [
+    {
+     "name": "turf",
+     "color": "#80b918",
+     "role": "surface"
+    },
+    {
+     "name": "clay",
+     "color": "#bc6c25",
+     "role": "soil"
+    },
+    {
+     "name": "basalt",
+     "color": "#495057",
+     "role": "stone"
+    },
+    {
+     "name": "shore",
+     "color": "#f2cc8f",
+     "role": "sand"
+    },
+    {
+     "name": "sea",
+     "color": "#00b4d8",
+     "role": "water",
+     "solid": false,
+     "breakable": false
+    },
+    {
+     "name": "driftwood",
+     "color": "#9c6644",
+     "role": "wood"
+    },
+    {
+     "name": "palm",
+     "color": "#55a630",
+     "role": "leaves"
+    },
+    {
+     "name": "crystal",
+     "color": "#c77dff",
+     "role": "ore",
+     "glow": true
+    },
+    {
+     "name": "plank",
+     "color": "#dda15e",
+     "role": "build"
+    }
+   ],
+   "jump": 1.25,
+   "speed": 5.0,
+   "reach": 6.0,
+   "fly": true,
+   "creative": false,
+   "day_night": true,
+   "sky": "#90e0ef",
+   "creatures": [
+    {
+     "name": "gull",
+     "color": "#ffffff",
+     "count": 4,
+     "size": 0.6
+    }
+   ],
+   "goals": [
+    {
+     "type": "collect",
+     "block": "crystal",
+     "count": 8
+    },
+    {
+     "type": "place",
+     "block": "plank",
+     "count": 20
+    }
+   ]
+  }
+ }
+}

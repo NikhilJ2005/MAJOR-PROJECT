@@ -1,0 +1,84 @@
+{
+ "id": "orbit_defender",
+ "title": "Orbit Defender",
+ "summary": "A top-down space shooter: blast incoming drones, grab energy cells, survive the waves.",
+ "prompt": "A top-down space shooter: the player's ship moves in all directions and shoots, drones chase it, energy cells give points.",
+ "spec": {
+  "kind": "game",
+  "title": "Orbit Defender",
+  "tagline": "Hold the orbit against the drone swarm.",
+  "description": "A top-down arena shooter.",
+  "engine": "arcade",
+  "requirements": [
+   {
+    "id": "R1",
+    "text": "The ship moves in 8 directions and shoots"
+   },
+   {
+    "id": "R2",
+    "text": "Drones spawn from the edges and chase the ship"
+   },
+   {
+    "id": "R3",
+    "text": "Reach 600 points to win"
+   }
+  ],
+  "rules": [
+   "Drones get faster as the score rises"
+  ],
+  "arcade": {
+   "preset": "top_down_shooter",
+   "width": 800,
+   "height": 480,
+   "background": "#0b1021",
+   "player_look": "🚀",
+   "player_color": "#e0fbfc",
+   "player_size": 30,
+   "speed": 260,
+   "lives": 3,
+   "things": [
+    {
+     "name": "drone",
+     "role": "enemy",
+     "look": "👾",
+     "size": 28,
+     "behaviour": "chase",
+     "speed": 90,
+     "points": 25,
+     "hp": 1,
+     "spawn_every": 1.6,
+     "max_alive": 9,
+     "spawn_at": "edges"
+    },
+    {
+     "name": "rock",
+     "role": "hazard",
+     "look": "",
+     "shape": "circle",
+     "color": "#8d99ae",
+     "size": 34,
+     "behaviour": "bounce",
+     "speed": 70,
+     "spawn_every": 0,
+     "max_alive": 3
+    },
+    {
+     "name": "cell",
+     "role": "pickup",
+     "look": "🔋",
+     "size": 24,
+     "behaviour": "static",
+     "points": 15,
+     "spawn_every": 4,
+     "max_alive": 3
+    }
+   ],
+   "goals": [
+    {
+     "type": "score",
+     "target": 600
+    }
+   ]
+  }
+ }
+}

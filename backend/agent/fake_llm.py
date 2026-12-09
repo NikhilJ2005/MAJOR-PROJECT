@@ -10,6 +10,9 @@ bug that nobody planted in the pipeline:
     "wrong_rule"  an action answers with the wrong field (only the Architect's rule test,
                   written before the code, notices)
     "syntax"      a typo that breaks Python syntax (fixed by the syntax self-check before validation)
+    "game_bug"    rules.js of a game uses a variable it never defined (the browser checks catch the crash)
+
+For game prompts it returns `game_spec` (a Blockfield-like design by default) and small, valid rules.js.
 """
 
 from __future__ import annotations
@@ -51,8 +54,10 @@ def _section(text: str, start: str, end: str | None = None) -> str:
 class FakeLLM:
     """Plays the Architect (design + rule tests), Code Generator, Reflector and its judge step."""
 
-    def __init__(self, spec=None, fix_reflection=True, mistake: str | None = None, buggy: bool = False, edit_spec=None):
+    def __init__(self, spec=None, fix_reflection=True, mistake: str | None = None, buggy: bool = False, edit_spec=None,
+                 game_spec=None):
         self.spec = spec or BLOG_SPEC
+        self.game_spec = game_spec
         self.edit_spec = edit_spec  # the design to return for a follow-up change request
         self.fix_reflection = fix_reflection
         self.mistake = MISTAKES.get(mistake or ("typo" if buggy else ""))
@@ -62,6 +67,30 @@ class FakeLLM:
         self.systems: list[tuple[str, str]] = []  # (role, system prompt) of every call, for tests
 
     # -- roles -------------------------------------------------------------------------
+
+    def _game(self, user: str) -> str:
+        """A game design: the given one, else the Blockfield blueprint with two rules to implement."""
+        if self.game_spec:
+            return json.dumps(self.game_spec)
+        from .games import blueprints
+
+        spec = json.loads(json.dumps(blueprints.get("blockfield")["spec"]))
+        spec["title"] = "Fake Fields"
+        return json.dumps(spec)
+
+    def _game_rules(self, user: str) -> str:
+        repair = "failed its checks" in user
+        if '"engine": "arcade"' in user or '"engine":"arcade"' in user:
+            code = ("export function onCollide(world, a, b) {\n  if (b.role === 'pickup') world.state.picked = (world.state.picked || 0) + 1;\n}\n"
+                    "export function onScore(world, points) {\n  if (world.score >= 100 && !world.state.cheered) { world.state.cheered = true; world.message('100 points!'); }\n}\n")
+        else:
+            code = ("export function onBlockBroken(world, block) {\n  if (block.block === 'sunstone') world.addScore(10);\n}\n"
+                    "export function onBlockPlaced(world, block) {\n  world.addScore(1);\n}\n")
+        if self.mistake_name == "game_bug" and not repair and not self._made_typo:
+            self._made_typo = True
+            code = code.replace("world.addScore(1);", "world.addScore(bonus[block.block]);")
+            code = code.replace("world.state.picked = (world.state.picked || 0) + 1;", "world.state.picked = picked + 1;")
+        return f"```javascript\n{code}```"
 
     def _architect(self, user: str) -> str:
         """The design, with requirements (one per entity when the test spec has none)."""
@@ -165,6 +194,14 @@ class FakeLLM:
         if "Write tests/test_rules.py" in system:
             self.calls.append("rule_tests")
             return self._rule_tests(user), usage
+        if "designing a browser game" in system:
+            self.calls.append("game_spec")
+            if "design failed its checks" in user:
+                return _section(user, "Current design (JSON):\n"), usage
+            return self._game(user), usage
+        if "You write rules.js" in system:
+            self.calls.append("game_rules")
+            return self._game_rules(user), usage
         if "Architect of VibeStack" in system:
             self.calls.append("spec")
             return self._architect(user), usage

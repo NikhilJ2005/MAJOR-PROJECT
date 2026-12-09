@@ -1,0 +1,40 @@
+{
+ "id": "blockfield",
+ "title": "Blockfield",
+ "summary": "A 3D block world: walk the hills, mine stone and sunstone, and build a tower 12 blocks high.",
+ "prompt": "A 3D block-building sandbox: rolling hills with trees and water, blocks you can break and place, and goals to mine sunstone and build a tall tower.",
+ "spec": {
+  "kind": "game",
+  "title": "Blockfield",
+  "tagline": "Mine, build, and raise the tallest tower on the hills.",
+  "description": "An open block world with rolling hills, lakes and trees. Break blocks to collect them, place them to build.",
+  "engine": "voxel",
+  "requirements": [
+   {"id": "R1", "text": "A 3D world of blocks with hills, water and trees"},
+   {"id": "R2", "text": "The player can break blocks and place them"},
+   {"id": "R3", "text": "Goals: collect 5 sunstone and build a tower 12 blocks high"}
+  ],
+  "rules": ["Each sunstone mined is worth 10 points", "Every block placed is worth 1 point"],
+  "voxel": {
+   "size_x": 96, "size_y": 48, "size_z": 96, "seed": 2026, "terrain": "hills", "water_level": 13, "trees": true,
+   "palette": [
+    {"name": "meadow", "color": "#6abf4b", "role": "surface"},
+    {"name": "loam", "color": "#8a5a3b", "role": "soil"},
+    {"name": "slate", "color": "#7d8590", "role": "stone"},
+    {"name": "dune", "color": "#e9d8a6", "role": "sand"},
+    {"name": "lake", "color": "#3a86ff", "role": "water", "solid": false, "breakable": false},
+    {"name": "bark", "color": "#6f4e37", "role": "wood"},
+    {"name": "canopy", "color": "#2d6a4f", "role": "leaves"},
+    {"name": "sunstone", "color": "#ffb703", "role": "ore", "glow": true},
+    {"name": "brick", "color": "#c1121f", "role": "build"},
+    {"name": "glass", "color": "#bde0fe", "role": "build"}
+   ],
+   "jump": 1.25, "speed": 4.8, "reach": 5.5, "fly": true, "creative": false, "day_night": true, "sky": "#8ecae6",
+   "creatures": [{"name": "puffball", "color": "#f4f1de", "count": 5, "size": 0.7}],
+   "goals": [
+    {"type": "collect", "block": "sunstone", "count": 5},
+    {"type": "build_height", "height": 12}
+   ]
+  }
+ }
+}

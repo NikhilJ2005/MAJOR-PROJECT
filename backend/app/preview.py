@@ -88,8 +88,17 @@ class PreviewManager:
         return self.get(p.run_id) if p else None
 
     def start(self, run_id: str, files: dict[str, str], stack: str = "fastapi") -> Preview:
-        """Start (or restart) the preview for a run. Blocks until /health answers."""
-        chosen = get_stack(stack)
+        """Start (or restart) the preview for a run. Blocks until /health answers.
+
+        A game (stack "game") is a static site: a tiny standard-library server serves it, with no set-up.
+        """
+        game = stack == "game"
+        chosen = None if game else get_stack(stack)
+        if game:
+            from agent.games.render import with_assets
+            from agent.games import static_server
+
+            files = {**with_assets(files), "_vibestack_serve.py": Path(static_server.__file__).read_text()}
         with self._lock:
             self._reap_idle()
             self._stop(run_id)
@@ -102,15 +111,16 @@ class PreviewManager:
             workdir = Path(tempfile.mkdtemp(prefix=f"vibestack-preview-{run_id}-"))
             write_tree(workdir, files)
             self._sandbox.hand_over(workdir)
-            ok, out = self._sandbox.prepare(workdir, chosen)
+            ok, out = (True, "") if game else self._sandbox.prepare(workdir, chosen)
             if not ok:
                 shutil.rmtree(workdir, ignore_errors=True)
                 raise PreviewError(f"generated app could not be prepared:\n{out[-2000:]}")
             port = free_port()
             key = secrets.token_urlsafe(16)
             logfile = open(workdir / "preview.log", "w")  # noqa: SIM115 - owned by the process
+            args = ["_vibestack_serve.py", str(port)] if game else chosen.boot_args(port, root_path=f"/preview/{key}")
             proc = self._sandbox.spawn(
-                [sys.executable, *chosen.boot_args(port, root_path=f"/preview/{key}")],
+                [sys.executable, *args],
                 workdir,
                 stdout=logfile,
                 cpu_seconds=PREVIEW_CPU_SECONDS,

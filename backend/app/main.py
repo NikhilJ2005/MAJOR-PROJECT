@@ -27,6 +27,8 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from agent import blueprints, plugins, storage
+from agent.games import GameSpec, detect as detect_game
+from agent.games import blueprints as game_blueprints
 from agent.codegen import DEMO_EMAIL, DEMO_PASSWORD
 from agent.config import settings
 from agent.stacks import STACKS
@@ -202,14 +204,16 @@ def me(user: CurrentUser) -> dict[str, Any]:
 
 class RunRequest(BaseModel):
     prompt: str = Field(min_length=10, max_length=6000)
-    stack: Literal["fastapi", "flask", "django"] = "fastapi"
+    stack: Literal["fastapi", "flask", "django", "game"] = "fastapi"
+    # "game" builds a browser game (agent/games); "auto" (the default) does when the prompt asks for one.
+    kind: Literal["auto", "web", "game"] = "auto"
     codegen_mode: str | None = Field(default=None, pattern="^(llm|template)$")
     plugins: list[str] | None = None  # plugins forced on (the agents choose the rest)
     plugins_off: list[str] | None = None  # plugins forced off
     auto_plugins: bool = True  # let the Architect and Planner choose plugins
     review_design: bool = False  # wait for the user to approve the design before any code is written
     instructions: str | None = Field(default=None, max_length=4000)  # project rules every agent follows
-    blueprint: str | None = Field(default=None, max_length=40)  # build a built-in blueprint (agent/blueprints)
+    blueprint: str | None = Field(default=None, max_length=40)  # a built-in blueprint (agent/blueprints, agent/games/blueprints)
 
 
 class Message(BaseModel):
@@ -276,6 +280,18 @@ def list_blueprints() -> list[dict[str, Any]]:
     return blueprints.summaries()
 
 
+def _stack_of(spec: dict[str, Any] | None) -> str:
+    """How a version runs: its framework, or "game" for a browser game (a static site)."""
+    spec = spec or {}
+    return "game" if spec.get("kind") == "game" else spec.get("stack", "fastapi")
+
+
+@app.get("/api/game-blueprints")
+def list_game_blueprints() -> list[dict[str, Any]]:
+    """Built-in browser games (a 3D block world, a platformer, a shooter, …): playable, verified designs."""
+    return game_blueprints.summaries()
+
+
 @app.get("/api/config")
 def config() -> dict[str, Any]:
     return {
@@ -311,8 +327,8 @@ def start_run(
         raise HTTPException(status_code=503, detail="no LLM API key is configured on the server")
     if not 10 <= len(prompt) <= 6000:
         raise HTTPException(status_code=422, detail="the description must be 10-6000 characters")
-    if options.get("stack", "fastapi") not in STACKS:
-        raise HTTPException(status_code=422, detail=f"stack must be one of {', '.join(STACKS)}")
+    if options.get("stack", "fastapi") not in STACKS and options.get("stack") != "game":
+        raise HTTPException(status_code=422, detail=f"stack must be one of {', '.join(STACKS)} or game")
     is_admin = user.get("is_admin") or user["email"] in settings.admin_emails
     guest = is_guest(user)
     # Guests get fewer builds a day; their showcase build (started by /api/auth/guest) does not count.
@@ -383,7 +399,8 @@ def approve_design(run_id: str, body: Approval, user: CurrentUser) -> dict[str, 
         decision["instruction"] = body.instruction.strip()
     elif body.spec is not None:
         try:
-            decision["spec"] = ProjectSpec.model_validate(body.spec).model_dump()
+            model = GameSpec if body.spec.get("kind") == "game" else ProjectSpec
+            decision["spec"] = model.model_validate(body.spec).model_dump()
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=f"the edited design is not valid: {exc}") from exc
     try:
@@ -401,12 +418,21 @@ def create_run(body: RunRequest, user: CurrentUser,
     if key and (earlier := idempotency.get(key)):
         return earlier
     spec = None
+    options = _options(body)
     if body.blueprint:
-        bp = blueprints.get(body.blueprint)
+        game = game_blueprints.get(body.blueprint)
+        bp = game or blueprints.get(body.blueprint)
         if bp is None:
             raise HTTPException(status_code=404, detail="unknown blueprint")
-        spec = {**bp["spec"], "stack": body.stack}
-    run_id = start_run(user, body.prompt, _options(body), spec=spec)
+        if game:
+            spec = dict(game["spec"])
+            options["stack"] = "game"
+        else:
+            spec = {**bp["spec"], "stack": body.stack if body.stack != "game" else "fastapi"}
+            options["stack"] = spec["stack"]
+    elif body.kind == "game" or body.stack == "game" or (body.kind == "auto" and detect_game(body.prompt)):
+        options["stack"] = "game"
+    run_id = start_run(user, body.prompt, options, spec=spec)
     result = {"run_id": run_id, "project_id": store.run(run_id)["project_id"]}
     if key:
         idempotency.put(key, result)
@@ -479,6 +505,9 @@ def deploy_project(project_id: str, user: CurrentUser) -> dict[str, Any]:
     if not deploy.enabled():
         raise HTTPException(status_code=503, detail="deploying is not set up on this server (see docs/DEPLOY.md)")
     project = own_project(project_id, user)
+    if project["stack"] == "game":
+        raise HTTPException(status_code=422, detail="a game is a static site: download the code and serve it "
+                                                    "anywhere (its Dockerfile runs it with nginx)")
     run_id = project["current_run_id"]
     record = store.run(run_id) if run_id else None
     if not record or record["status"] != "succeeded":
@@ -668,7 +697,7 @@ async def start_preview(run_id: str, user: CurrentUser, draft: bool = False) -> 
     else:
         files, key = manager.files(run_id), run_id
         previews.stop(f"{run_id}-draft")  # the finished app replaces its draft
-    stack = (snap.get("spec") or {}).get("stack", "fastapi")
+    stack = _stack_of(snap.get("spec"))
     try:
         p = await run_in_threadpool(previews.start, key, files, stack)
     except PreviewError as exc:
@@ -683,7 +712,7 @@ def _preview_path(run_id: str) -> str:
         return running.public_path
     snap = manager.snapshot(run_id) or {}
     try:
-        return previews.start(run_id, manager.files(run_id), (snap.get("spec") or {}).get("stack", "fastapi")).public_path
+        return previews.start(run_id, manager.files(run_id), _stack_of(snap.get("spec"))).public_path
     except PreviewError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
