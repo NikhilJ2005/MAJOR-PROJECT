@@ -16,6 +16,7 @@ Fails on any page error.
 import os
 import sys
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
 SP = sys.argv[1] if len(sys.argv) > 1 else "."
@@ -27,8 +28,8 @@ def skip_tour(page):
     """The workspace shows a guided tour on a first visit: close it before clicking underneath."""
     try:
         page.get_by_role("button", name="Skip tour").click(timeout=4000)
-    except Exception:  # noqa: BLE001 - already seen in this browser
-        pass
+    except PlaywrightTimeout:
+        print("no tour to skip (already seen in this browser)")
 
 
 with sync_playwright() as p:

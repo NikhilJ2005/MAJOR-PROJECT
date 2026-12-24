@@ -72,7 +72,7 @@ def main() -> int:
             ok = False
             print(f"  FAIL  {role:<8} {model:<36} {type(exc).__name__}: {str(exc)[:160]}")
             if model.startswith("gemini-4") and any(code in str(exc) for code in ("403", "429", "PERMISSION", "quota")):
-                print("        Gemini 4 Argon has no free tier: enable billing for this key, or set FREE_TIER=1")
+                print("        Gemini 4 Carbon has no free tier: enable billing for this key, or set FREE_TIER=1")
     print(f"\nfunction calling (the Reflector's tools) on {settings.strong_model}: {tool_probe(llm)}")
     if not ok:
         print("\nFix: check the model ids your provider lists and set STRONG_MODEL / CHEAP_MODEL /")

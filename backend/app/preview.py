@@ -95,8 +95,8 @@ class PreviewManager:
         game = stack == "game"
         chosen = None if game else get_stack(stack)
         if game:
-            from agent.games.render import with_assets
             from agent.games import static_server
+            from agent.games.render import with_assets
 
             files = {**with_assets(files), "_vibestack_serve.py": Path(static_server.__file__).read_text()}
         with self._lock:
