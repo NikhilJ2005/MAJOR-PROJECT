@@ -91,7 +91,7 @@ class EntitySpec(BaseModel):
     fields: list[FieldSpec] = Field(default_factory=list)
     write_access: WriteAccess = Field(
         default="any_user",
-        description="any_user: any logged-in user may write; owner: rows are private to the user who "
+        description="any_user: any logged-in user may write; owner: rows are private to admins and the user who "
         "created them (owner_id is added for you); admin: only admins may write, everyone may read",
     )
     requirement_ids: list[str] = Field(default_factory=list, description="Requirements this entity covers")

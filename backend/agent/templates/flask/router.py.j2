@@ -24,7 +24,7 @@ from app import actions  # noqa: F401
 from app.services import {{ e.module }} as service  # noqa: F401
 {% if spec.auth %}
 from app.models.user import User
-from app.security import current_user, require_admin, {% if spec.roles %}require_role, {% endif %}user_id_from_header  # noqa: F401
+from app.security import current_user, require_admin, {% if spec.roles %}require_role, {% endif %}{% if e.owned %}sees_all, sees_row, {% endif %}user_id_from_header  # noqa: F401
 {% endif %}
 
 bp = Blueprint("{{ e.module }}", __name__, url_prefix="/{{ e.table }}")
@@ -53,11 +53,11 @@ def _int_arg(name: str, default: int | None = None, low: int | None = None, high
     return value
 
 
-def _get_or_404(db: Session, item_id: int{% if e.owned %}, user: User{% endif %}, lock: bool = False) -> {{ e.name }}:
+def _get_or_404(db: Session, item_id: int{% if e.owned %}, user: User, staff: tuple[str, ...] = (){% endif %}, lock: bool = False) -> {{ e.name }}:
     """The row, or 404. lock=True: SELECT ... FOR UPDATE, so concurrent changes wait for this transaction."""
     obj = db.get({{ e.name }}, item_id, with_for_update=lock or None)
 {% if e.owned %}
-    if obj is None or obj.owner_id != user.id:  # other users' rows look like they don't exist
+    if obj is None or not sees_row(user, obj.owner_id, staff):  # other users' rows look like they don't exist
 {% else %}
     if obj is None:
 {% endif %}
@@ -94,7 +94,7 @@ def {{ a.name }}_{{ e.module }}({% if a.on_item %}item_id: int{% endif %}):
     payload = {% if a.method == "GET" %}request.args.to_dict(){% else %}_body(){% endif %}
 
     payload = actions.check("{{ e.name }}.{{ a.name }}", payload)  # the declared inputs, typed (422 otherwise)
-    obj = {% if a.on_item %}_get_or_404(db, item_id{% if e.owned %}, user{% endif %}{% if a.locks %}, lock=True{% endif %}){% else %}None{% endif %}
+    obj = {% if a.on_item %}_get_or_404(db, item_id{% if e.owned %}, user{% if staff_roles(e, a) %}, {{ staff_roles(e, a) }}{% endif %}{% endif %}{% if a.locks %}, lock=True{% endif %}){% else %}None{% endif %}
 
 {% if audit and a.method == "POST" %}
     before = _json(obj) if obj is not None else None
@@ -157,7 +157,8 @@ def list_{{ e.table }}():
     limit = _int_arg("limit", 50, low=1, high=100)
     stmt = select({{ e.name }})
 {% if e.owned %}
-    stmt = stmt.where({{ e.name }}.owner_id == user.id)
+    if not sees_all(user{% if staff_roles(e) %}, {{ staff_roles(e) }}{% endif %}):
+        stmt = stmt.where({{ e.name }}.owner_id == user.id)
 {% endif %}
 {% if search_field %}
     q = request.args.get("q")
@@ -182,7 +183,7 @@ def get_{{ e.module }}(item_id: int):
 {% if e.owned %}
     user = current_user(db)
 {% endif %}
-    return _json(_get_or_404(db, item_id{% if e.owned %}, user{% endif %}))
+    return _json(_get_or_404(db, item_id{% if e.owned %}, user{% if staff_roles(e) %}, {{ staff_roles(e) }}{% endif %}{% endif %}))
 
 
 @bp.patch("/<int:item_id>")

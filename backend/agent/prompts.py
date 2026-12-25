@@ -12,10 +12,13 @@ CONTRACT = """HTTP contract (the tests check exactly this, whatever the framewor
   return the updated row (every field, like GET /<table>/<id>); a transition to the state the row is already
   in, or one "transitions" does not allow, is 409; adjust/move below min (or 0) or above max is 409
 - Errors are RFC 7807 JSON {"type", "title", "status", "detail"}: 401 missing/invalid token on protected
-  endpoints, 403 logged in but not allowed (admin-only data, or a role the entity/action does not allow), 404 missing or another user's private row, 409 duplicate value or unknown
+  endpoints, 403 logged in but not allowed (admin-only data, or a role the entity/action does not allow), 404 missing or another
+  user's private row (write_access "owner"), 409 duplicate value or unknown
   foreign key or a broken business rule, 422 invalid input (wrong type, not in choices, below min/above max)
 - Admins are the users whose email is listed in the ADMIN_EMAILS environment variable; they pass every
-  role check. With roles, every user has `user.role` (one of the design's roles)."""
+  role check and see every private row. A staff role (self_signup false) that an action on one row names may
+  read those private rows and call that action on them. Everyone else sees only the rows they created: a row
+  belongs to the user whose token created it, whatever its other fields say. With roles, every user has `user.role` (one of the design's roles)."""
 
 TEST_HELPERS = """Test helpers available in tests/conftest.py (do not redefine them):
 - fixture `client`: client.get(url, params=..., headers=...), client.post(url, json=..., headers=...),
@@ -79,7 +82,7 @@ Step 2, design:
   Live updates are served as Server-Sent Events, also when the user asks for WebSockets.
 - If anyone logs in, set "auth": true and DO NOT declare a User entity: a User table (email, password)
   exists already and entities may reference "User".
-- write_access per entity: "owner" when rows are private to the user who created them, "admin" for
+- write_access per entity: "owner" when rows are private to the user who created them (and admins), "admin" for
   data only staff may change, otherwise "any_user".
 - "roles" when the description names kinds of users (client, freelancer, seller, doctor ...): a list of
   {"name", "self_signup", "description"}. self_signup false for staff roles an admin assigns (e.g.
@@ -341,6 +344,9 @@ Related files (read-only context):
 
 JUDGE_SYSTEM = """You are the Judge in VibeStack. An AI-written test fails and the Reflector claims the
 test, not the code, is wrong. Decide using ONLY the requirements and the HTTP contract.
+Only the business logic (app/services) was written by a model. Models, schemas, routers and login are
+verified template code that implements the contract and cannot change: a test that fails because it expects
+them to behave differently from the contract is TEST_WRONG. A business rule that is broken is CODE_WRONG.
 
 {contract}
 

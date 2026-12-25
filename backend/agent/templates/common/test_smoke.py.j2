@@ -108,6 +108,8 @@ def test_crud(client, entity, user_headers, other_headers, admin_headers):
         assert client.get(f"{base}/{item['id']}", headers=other_headers).status_code == 404
         assert all(row["id"] != item["id"] for row in client.get(f"{base}/", headers=other_headers).json())
         assert client.delete(f"{base}/{item['id']}", headers=other_headers).status_code == 404
+        assert client.get(f"{base}/{item['id']}", headers=admin_headers).status_code == 200  # admins see all rows
+        assert any(row["id"] == item["id"] for row in client.get(f"{base}/", params={"limit": 100}, headers=admin_headers).json())
 
     if entity["transition"]:  # state machine: a forbidden change is refused, an allowed one works
         t = entity["transition"]

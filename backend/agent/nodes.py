@@ -128,6 +128,7 @@ def run_llm(state: AgentState) -> Any:
     return FastLLM(llm) if llm is not None and _fast(state) else llm
 
 
+MAX_DISPUTES = 4  # failing tests the Judge looks at after one repair that changed nothing
 FAST_HEAL_LIMIT = 6  # fast mode gives up on a stuck repair sooner: the verified templates are the next rung
 
 
@@ -710,9 +711,9 @@ def reflect(state: AgentState) -> dict[str, Any]:
             progress("reflect", f"Repairing {', '.join(targets)} with the {rung} model…")
             agent = f"reflector ({rung})"
             text, usage, changed, diagnosis, tool_calls = _repair_files(llm, rung, state, targets, attempt)
-            dispute = parse_dispute(text)
-            if not changed and dispute:
-                changed, diagnosis, agent, more = _settle_dispute(llm, state, *dispute)
+            if not changed:
+                changed, note, agent, more = _settle_disputes(llm, state, parse_dispute(text), diagnosis, agent)
+                diagnosis = note or diagnosis
                 usage.add(more)
         except LLMError as exc:
             diagnosis = f"LLM repair unavailable ({exc})"
@@ -791,6 +792,8 @@ def _llm_repair(llm: Any, role: str, state: AgentState, path: str, attempt: int)
             return text, usage, box
         except LLMError:
             raise
+        except TimeoutError as exc:  # asking the same slow model again without tools would only wait again
+            raise LLMError(f"the tool-using repair took too long ({exc})") from exc
         except Exception as exc:  # noqa: BLE001 - e.g. a model without function calling: repair without tools
             log.warning("tool-using repair failed (%s); repairing without tools", exc)
     text, usage = ask(llm, role, system, user, effort="medium" if role == "strong" else "low")
@@ -843,6 +846,25 @@ def _parse_repair(text: str, files: dict[str, str]) -> tuple[dict[str, str], str
     changed = {p: body for p, body in parse_file_blocks(text).items() if p in files and editable(p) and body != files[p]}
     m = re.search(r"DIAGNOSIS:\s*(.+)", text)
     return changed, (m.group(1).strip() if m else "")
+
+
+def _settle_disputes(llm: Any, state: AgentState, dispute: tuple[str, str] | None, diagnosis: str, agent: str
+                     ) -> tuple[dict[str, str], str, str, Usage]:
+    """The Reflector changed no code. Either it disputes a test, or it found the cause outside the code it may
+    change (a router, say) and would only say so again: then the Judge looks at each failing AI-written test."""
+    if dispute:
+        return _settle_dispute(llm, state, *dispute)
+    failing = failing_tests(state["validation"]["log"])
+    if not diagnosis or not failing or any(path not in AI_TEST_FILES for path, _ in failing):
+        return {}, "", agent, Usage()
+    files, notes, usage = dict(state["files"]), [], Usage()
+    changed: dict[str, str] = {}
+    for name in dict.fromkeys(name.split("[")[0] for _, name in failing[:MAX_DISPUTES]):
+        more, note, _, used = _settle_dispute(llm, {**state, "files": {**files, **changed}}, name, diagnosis)
+        changed.update(more)
+        notes.append(note)
+        usage.add(used)
+    return changed, f"{diagnosis} | " + "; ".join(notes), "judge", usage
 
 
 def _settle_dispute(llm: Any, state: AgentState, test: str, argument: str) -> tuple[dict[str, str], str, str, Usage]:

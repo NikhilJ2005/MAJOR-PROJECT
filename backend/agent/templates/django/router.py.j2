@@ -24,7 +24,7 @@ from app import actions  # noqa: F401
 from app.services import {{ e.module }} as service  # noqa: F401
 {% if spec.auth %}
 from app.models.user import User
-from app.security import current_user, require_admin, {% if spec.roles %}require_role, {% endif %}user_id_from_header  # noqa: F401
+from app.security import current_user, require_admin, {% if spec.roles %}require_role, {% endif %}{% if e.owned %}sees_all, sees_row, {% endif %}user_id_from_header  # noqa: F401
 {% endif %}
 
 
@@ -54,12 +54,12 @@ def _int_arg(request, name: str, default: int | None = None, low: int | None = N
     return value
 
 
-def _get_or_404(item_id: int{% if e.owned %}, user: User{% endif %}, lock: bool = False) -> {{ e.name }}:
+def _get_or_404(item_id: int{% if e.owned %}, user: User, staff: tuple[str, ...] = (){% endif %}, lock: bool = False) -> {{ e.name }}:
     """The row, or 404. lock=True (inside transaction.atomic): SELECT ... FOR UPDATE until the transaction ends."""
     rows = {{ e.name }}.objects.select_for_update() if lock else {{ e.name }}.objects
     obj = rows.filter(id=item_id).first()
 {% if e.owned %}
-    if obj is None or obj.owner_id != user.id:  # other users' rows look like they don't exist
+    if obj is None or not sees_row(user, obj.owner_id, staff):  # other users' rows look like they don't exist
 {% else %}
     if obj is None:
 {% endif %}
@@ -99,14 +99,14 @@ def {{ a.name }}_{{ e.module }}(request{% if a.on_item %}, item_id: int{% endif 
 {% set track = audit and a.method == "POST" %}
 {% if a.locks %}
     with transaction.atomic():  # the row stays locked until the action is done
-        obj = {% if a.on_item %}_get_or_404(item_id{% if e.owned %}, user{% endif %}, lock=True){% else %}None{% endif %}
+        obj = {% if a.on_item %}_get_or_404(item_id{% if e.owned %}, user{% if staff_roles(e, a) %}, {{ staff_roles(e, a) }}{% endif %}{% endif %}, lock=True){% else %}None{% endif %}
 
 {% if track %}
         before = _json(obj) if obj is not None else None
 {% endif %}
         result = {{ call }}(obj, payload, {% if spec.auth %}user{% else %}None{% endif %})
 {% else %}
-    obj = {% if a.on_item %}_get_or_404(item_id{% if e.owned %}, user{% endif %}){% else %}None{% endif %}
+    obj = {% if a.on_item %}_get_or_404(item_id{% if e.owned %}, user{% if staff_roles(e, a) %}, {{ staff_roles(e, a) }}{% endif %}{% endif %}){% else %}None{% endif %}
 
 {% if track %}
     before = _json(obj) if obj is not None else None
@@ -170,7 +170,8 @@ def _list(request):
     limit = _int_arg(request, "limit", 50, low=1, high=100)
     rows = {{ e.name }}.objects.all()
 {% if e.owned %}
-    rows = rows.filter(owner_id=user.id)
+    if not sees_all(user{% if staff_roles(e) %}, {{ staff_roles(e) }}{% endif %}):
+        rows = rows.filter(owner_id=user.id)
 {% endif %}
 {% if search_field %}
     q = request.GET.get("q")
@@ -191,7 +192,7 @@ def _read(request, item_id: int):
 {% if e.owned %}
     user = current_user(request)
 {% endif %}
-    return JsonResponse(_json(_get_or_404(item_id{% if e.owned %}, user{% endif %})))
+    return JsonResponse(_json(_get_or_404(item_id{% if e.owned %}, user{% if staff_roles(e) %}, {{ staff_roles(e) }}{% endif %}{% endif %})))
 
 
 def _update(request, item_id: int):

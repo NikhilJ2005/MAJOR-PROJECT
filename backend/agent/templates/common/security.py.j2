@@ -63,6 +63,15 @@ def is_admin(user: User) -> bool:
     return user.is_admin
 
 
+def sees_row(user: User, owner_id: int, staff_roles: tuple[str, ...] = ()) -> bool:
+    """Private rows belong to their owner. Admins see all of them; so do the given staff roles."""
+    return owner_id == user.id or sees_all(user, staff_roles)
+
+
+def sees_all(user: User, staff_roles: tuple[str, ...] = ()) -> bool:
+    return is_admin(user) or getattr(user, "role", None) in staff_roles
+
+
 def require_admin(user: User) -> None:
     if not is_admin(user):
         raise ApiError(403, "admin rights required")
