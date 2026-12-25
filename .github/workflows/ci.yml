@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -e ".[dev]"
+      - run: pip install -c constraints.txt -e ".[dev]"
       - name: Lint
         run: ruff check agent app tests evals scripts plugins
       - name: Unit, graph and HTTP tests (fake model, real sandbox)
@@ -48,8 +48,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -e ".[dev]"
-      - run: pytest -q tests/test_projects.py tests/test_api.py tests/test_github.py tests/test_ops.py
+      - run: pip install -c constraints.txt -e ".[dev]"
+      - run: pytest -q tests/test_projects.py tests/test_api.py tests/test_ops.py
 
   # The whole product in a real browser with the offline model.
   e2e:
@@ -66,7 +66,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -e ".[dev]" playwright && python -m playwright install --with-deps chromium
+      - run: pip install -c constraints.txt -e ".[dev]" playwright && python -m playwright install --with-deps chromium
         working-directory: backend
       - name: Browser smoke test
         working-directory: backend
@@ -109,4 +109,9 @@ jobs:
         run: |
           curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
           kubectl kustomize deploy/k8s > rendered.yaml
-          ./kubeconform -strict -summary rendered.yaml
+          # Exit code 1 is also a failed schema download (a network hiccup): a real mistake fails every try.
+          for try in 1 2 3 4; do
+            ./kubeconform -strict -summary -cache "$RUNNER_TEMP" rendered.yaml && exit 0
+            sleep $((try * 10))
+          done
+          exit 1

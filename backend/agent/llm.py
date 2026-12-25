@@ -40,7 +40,8 @@ _PRICE_TABLE: dict[str, tuple[float, float]] = {
     # Estimates; free tiers cost nothing within their limits.
     "openai/gpt-oss-120b": (0.15, 0.60),
     "openai/gpt-oss-20b": (0.075, 0.30),
-    "gemini-4-argon": (2.00, 10.00),  # launch price until 30 Nov 2026, then 4 / 20
+    "gemini-4-carbon": (4.00, 20.00),
+    "gemini-4-argon": (4.00, 20.00),  # shut down 15 Dec 2026: Google sends these calls to Carbon
     "gemini-3.8-flash": (0.75, 3.75),
     "gemini-3-flash-preview": (0.50, 3.00),
     "gemini-2.5-flash": (0.30, 2.50),
@@ -189,12 +190,13 @@ def model_options(model: str, reasoning: str) -> dict[str, Any]:
     - Gemini 4 ignores sampling settings such as temperature, so none is sent; older models get 0.1.
     - Thinking counts against the output limit, so no low max_tokens is set.
     """
-    import httpx
+    # The SDK's own Timeout, not httpx.Timeout: newer SDKs are built on httpx2 and refuse httpx's class.
+    from openai import Timeout
 
     options: dict[str, Any] = {
         # Waiting for the next bytes may take a while (a thinking model says nothing until it has thought),
         # connecting may not. The whole call is also capped by LLM_CALL_DEADLINE_S (with_deadline).
-        "timeout": httpx.Timeout(settings.llm_read_timeout_s, connect=15.0),
+        "timeout": Timeout(settings.llm_read_timeout_s, connect=15.0),
         # The OpenAI SDK retries rate limits (429) and server errors with exponential
         # backoff and honours the provider's retry-after header.
         "max_retries": settings.llm_max_retries,

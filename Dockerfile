@@ -28,8 +28,9 @@ RUN curl -fsSLo /usr/local/bin/kubernetes-mcp-server \
       https://github.com/containers/kubernetes-mcp-server/releases/download/v${KUBERNETES_MCP_VERSION}/kubernetes-mcp-server-linux-amd64 \
     && chmod +x /usr/local/bin/kubernetes-mcp-server && kubernetes-mcp-server --version
 WORKDIR /srv/backend
-COPY backend/pyproject.toml ./
-RUN pip install --no-cache-dir uv && uv pip install --system --no-cache -r pyproject.toml
+# constraints.txt pins the versions the tests passed with, so a rebuild never picks up a breaking release.
+COPY backend/pyproject.toml backend/constraints.txt ./
+RUN pip install --no-cache-dir uv && uv pip install --system --no-cache -r pyproject.toml -c constraints.txt
 # Headless Chromium (the small headless shell) and its system libraries: the game Validator plays every
 # generated game in it. Without it, games are still built but only statically checked.
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright

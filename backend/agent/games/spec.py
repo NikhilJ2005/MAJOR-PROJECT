@@ -238,7 +238,7 @@ def reachable(rows: list[str], jump: float) -> bool:
     """Can a player get from P to an X? A tile-level search: walk, fall, and jump up to `jump` tiles high
     and about twice that far. Generous on purpose: it catches impossible levels, not hard ones."""
     h, w = len(rows), len(rows[0])
-    free = lambda x, y: 0 <= x < w and 0 <= y < h and rows[y][x] not in "#^"  # noqa: E731
+    free = lambda x, y: 0 <= x < w and 0 <= y < h and rows[y][x] not in "#^"
     start = next((x, y) for y, r in enumerate(rows) for x, c in enumerate(r) if c == "P")
 
     def land(x: int, y: int) -> tuple[int, int] | None:
@@ -337,7 +337,7 @@ def default_controls(spec: GameSpec) -> list[Control]:
 
 
 def goal_text(goal: Any, spec: GameSpec) -> str:
-    pretty = lambda s: (s or "").replace("_", " ")  # noqa: E731
+    pretty = lambda s: (s or "").replace("_", " ")
     match goal.type:
         case "collect":
             return f"Collect {goal.count} {pretty(goal.block)}"

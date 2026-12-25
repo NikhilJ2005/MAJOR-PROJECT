@@ -21,7 +21,16 @@ from langgraph.types import interrupt
 from ..bughunt import update_bugs
 from ..config import settings
 from ..healing import best_index, history_entry, regressed, repair_rung, should_continue
-from ..ledger import LiveText, diff, entry, ledger_markdown, live_writer, model_names, progress, write_artifact
+from ..ledger import (
+    LiveText,
+    diff,
+    entry,
+    ledger_markdown,
+    live_writer,
+    model_names,
+    progress,
+    write_artifact,
+)
 from ..llm import FastLLM, LLMError, Usage, ask, budget_left, get_llm, structured
 from . import prompts
 from .browsercheck import TEST_FILE, play, playwright_tests

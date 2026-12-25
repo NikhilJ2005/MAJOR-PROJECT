@@ -38,7 +38,7 @@
   - five game blueprints
 
 ## Still to do (team)
-1. **Provider:** create a Gemini key (aistudio.google.com/apikey) and **enable billing**: Gemini 4 Argon, the default builder, has no free tier. Run `python scripts/check_llm.py --list` to see the model ids, then `python scripts/check_llm.py` (it also checks function calling), then `--full`. Without billing, set `FREE_TIER=1`.
+1. **Provider:** create a Gemini key (aistudio.google.com/apikey) and **enable billing**: Gemini 4 Carbon, the default builder, has no free tier. Run `python scripts/check_llm.py --list` to see the model ids, then `python scripts/check_llm.py` (it also checks function calling), then `--full`. Without billing, set `FREE_TIER=1`.
 2. **Real-model numbers for the slides and paper.** Each command takes about 30–60 minutes on a free tier.
    ```bash
    cd backend
@@ -54,7 +54,7 @@
    - Delete `OPENROUTER_API_KEY`, `STRONG_MODEL`, `CHEAP_MODEL` and `FALLBACK_MODEL` if they are set.
    - Keep the `/data` volume.
    - Build one project per framework, including one follow-up edit.
-4. **Budget:** about $0.30–0.80 per app with Gemini 4 Argon (launch price until 30 Nov). A $10–20 top-up covers development and the demo.
+4. **Budget:** roughly $0.60–1.60 per app with Gemini 4 Carbon ($4 / $20 per 1M tokens, twice the launch price the first estimate used; not measured yet). A $10–20 top-up covers development and the demo.
 5. Record a **demo video** as the fallback, then freeze the code on 22 Oct.
 
 ## Demo script (about 6 minutes)

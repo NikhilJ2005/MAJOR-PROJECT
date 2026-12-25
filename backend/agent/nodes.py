@@ -27,12 +27,12 @@ from typing import Any
 from langgraph.types import interrupt
 
 from . import blueprints, plugins, prompts
-from .games import nodes as games
 from .analysis import check_coverage, requirements_text
 from .bughunt import failing_tests, static_check, update_bugs
 from .codegen import plan_files, render_project
 from .config import settings
 from .frontend import UI, UIConfig, check_frontend, default_ui
+from .games import nodes as games
 from .healing import (
     best_index,
     classify_error,

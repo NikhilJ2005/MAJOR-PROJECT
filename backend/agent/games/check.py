@@ -68,7 +68,8 @@ def syntax_problems(source: str) -> list[str]:
         path = Path(tmp) / "rules.mjs"
         path.write_text(source)
         try:
-            out = subprocess.run([node, "--check", str(path)], capture_output=True, text=True, timeout=15)
+            out = subprocess.run([node, "--check", str(path)], check=False, capture_output=True, text=True,
+                                 timeout=15)
         except (OSError, subprocess.TimeoutExpired):
             return []
     if out.returncode == 0:

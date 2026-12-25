@@ -1,4 +1,5 @@
 import os
+import sys
 import tempfile
 
 # Isolate all run data / checkpoints before any agent module reads settings.
@@ -14,11 +15,25 @@ from agent import llm as llm_mod
 from agent.fake_llm import BLOG_SPEC, FakeLLM  # noqa: F401
 
 
+def _stop_leftover_builds() -> None:
+    """A test may start a build without waiting for it. The model client is global, so a build that is still
+    running would use up the next test's fake model."""
+    if "app.main" not in sys.modules:
+        return
+    left = [r for r in sys.modules["app.main"].manager.runs.values() if r.worker is not None and r.worker.is_alive()]
+    for run in left:
+        run.cancel.set()
+    for run in left:
+        run.worker.join(60)
+        assert not run.worker.is_alive(), f"build {run.id} did not stop"
+
+
 @pytest.fixture
 def fake_llm():
     fake = FakeLLM()
     llm_mod.set_llm(fake)
     yield fake
+    _stop_leftover_builds()
     llm_mod.set_llm(None)
 
 

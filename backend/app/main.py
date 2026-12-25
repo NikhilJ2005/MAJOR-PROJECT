@@ -27,10 +27,11 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from agent import blueprints, plugins, storage
-from agent.games import GameSpec, detect as detect_game
-from agent.games import blueprints as game_blueprints
 from agent.codegen import DEMO_EMAIL, DEMO_PASSWORD
 from agent.config import settings
+from agent.games import GameSpec
+from agent.games import blueprints as game_blueprints
+from agent.games import detect as detect_game
 from agent.stacks import STACKS
 from agent.state import ProjectSpec
 

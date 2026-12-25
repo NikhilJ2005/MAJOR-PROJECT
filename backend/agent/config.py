@@ -17,11 +17,11 @@ def _env_int(name: str, default: int) -> int:
 # Every provider speaks the OpenAI chat API, so switching is just a different URL, key and models.
 # name: (base URL, API-key variable, strong model, cheap model, fallback model)
 PROVIDERS: dict[str, tuple[str, str, str, str, str]] = {
-    # Default. Gemini 4 Argon (paid tier only) designs the app and writes the business logic; Gemini 3.8
+    # Default. Gemini 4 Carbon (paid tier only) designs the app and writes the business logic; Gemini 3.8
     # Flash does the quick jobs. FREE_TIER=1 uses 3.8 Flash for everything. `python scripts/check_llm.py
     # --list` shows the model ids your key can use.
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "GEMINI_API_KEY",
-               "gemini-4-argon", "gemini-3.8-flash", "gemini-3.8-flash"),
+               "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.8-flash"),
     "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY",
              "openai/gpt-oss-120b", "openai/gpt-oss-20b", "openai/gpt-oss-20b"),
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY",
@@ -44,7 +44,7 @@ def _provider() -> str:
 def _from_provider(index: int, override: str) -> str:
     """A provider default (URL/model) that an environment variable may override."""
     if index == 2 and _provider() == "gemini" and os.environ.get("FREE_TIER") == "1":
-        index = 3  # Gemini 4 Argon has no free tier: build with Flash instead
+        index = 3  # Gemini 4 Carbon has no free tier: build with Flash instead
     return os.environ.get(override) or PROVIDERS[_provider()][index]
 
 
@@ -64,7 +64,7 @@ class Settings:
         default_factory=lambda: _env_int("LLM_MAX_PARALLEL", {"openrouter": 4, "gemini": 4}.get(_provider(), 1))
     )
     # Who writes the code. "cheap" (default): the fast model (Gemini 3.8 Flash) writes the business logic
-    # and rule tests, while the strong model (Gemini 4 Argon) designs the app and takes over hard repairs.
+    # and rule tests, while the strong model (Gemini 4 Carbon) designs the app and takes over hard repairs.
     # "strong" puts the strong model back on code generation (slower).
     build_role: str = field(default_factory=lambda: os.environ.get("BUILD_ROLE", "cheap")
                             if os.environ.get("BUILD_ROLE", "cheap") in ("cheap", "strong") else "cheap")

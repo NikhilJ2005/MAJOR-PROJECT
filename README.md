@@ -122,7 +122,7 @@ VibeStack also builds **games**: describe one, or pick a ready-made one, and the
 - **Build timings:** every agent step is timed (`state["timings"]`) and every model call records its wall time (`usage.llm_seconds`). The UI shows a per-stage time bar (design, code, testing, fixing, packaging), and the eval tables get `design_s`, `code_s`, `test_s`, `repair_s`, `package_s` and `llm_s` columns.
 - **Live preview:** the generated app runs in a sandbox behind a private `/preview/<key>/` link and is shown in the workspace as a real app, with desktop and phone views. A **draft** opens within about a minute (the verified screens, while the business logic is still being written), and every agent reports what it is doing live.
 - **Sandbox:** generated code runs as an unprivileged user, with a scrubbed environment and OS limits on memory, CPU, processes and files.
-- **Any model provider:** `LLM_PROVIDER` can be Gemini (the default: Gemini 4 Argon builds, Gemini 3.8 Flash does the quick jobs), Groq, OpenRouter or any OpenAI-compatible API. Rate limits (429) are retried with backoff, and `LLM_MAX_PARALLEL` keeps free tiers happy.
+- **Any model provider:** `LLM_PROVIDER` can be Gemini (the default: Gemini 4 Carbon builds, Gemini 3.8 Flash does the quick jobs), Groq, OpenRouter or any OpenAI-compatible API. Rate limits (429) are retried with backoff, and `LLM_MAX_PARALLEL` keeps free tiers happy.
 - **MCP:**
   - **Server:** at `/mcp/`, so Claude Desktop, Cursor or VS Code can build and edit projects ([docs/MCP.md](docs/MCP.md)).
   - **Client:** the Reflector can use other MCP servers' tools.
@@ -172,7 +172,7 @@ frontend/             Next.js UI (static export, served by the backend)
 
 ```bash
 cd backend
-pip install -e ".[dev]"
+pip install -c constraints.txt -e ".[dev]"
 export LLM_PROVIDER=gemini GEMINI_API_KEY=...    # or FAKE_LLM=1 to run without a key
 uvicorn app.main:app --reload --port 8000
 
