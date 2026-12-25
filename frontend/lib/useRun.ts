@@ -30,6 +30,13 @@ export function useRun(runId: string | null, onFinished?: (status: string) => vo
     if (!runId) return;
     let source: EventSource | null = null;
     let closed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const finish = (status: string) => {
+      closed = true;
+      source?.close();
+      refresh();
+      finished.current?.(status);
+    };
     lastSeq.current = -1;
     (async () => {
       setEvents([]);
@@ -39,7 +46,6 @@ export function useRun(runId: string | null, onFinished?: (status: string) => vo
       setSnap(first);
       // A run waiting at the design review is still going: keep listening, it continues after approval.
       if (!first || (first.status !== "running" && first.status !== "awaiting_approval")) return;
-      source = new EventSource(api.eventsUrl(runId, -1));
       const onEvent = (msg: MessageEvent) => {
         const ev = JSON.parse(msg.data) as RunEvent;
         if (ev.seq <= lastSeq.current) return;
@@ -62,19 +68,36 @@ export function useRun(runId: string | null, onFinished?: (status: string) => vo
           return;
         }
         if (ev.type === "status" && ev.status && ev.status !== "running") {
-          source?.close();
-          refresh();
-          finished.current?.(ev.status);
+          finish(ev.status);
         }
       };
-      for (const t of ["node", "status", "error", "progress", "stream"]) source.addEventListener(t, onEvent as EventListener);
-      source.onerror = () => {
-        source?.close(); // the server closes the stream when the run ends
-        refresh();
+      const connect = () => {
+        source = new EventSource(api.eventsUrl(runId, lastSeq.current));
+        for (const t of ["node", "status", "error", "progress", "stream"]) source.addEventListener(t, onEvent as EventListener);
+        source.onerror = (e) => {
+          // The server's own "error" event (why a build failed) arrives here too: only a lost connection
+          // is handled below. The final status still follows a failed build's message.
+          if (closed || e instanceof MessageEvent) return;
+          source?.close();
+          retry = setTimeout(reconnect, 2000);
+        };
       };
+      const reconnect = async () => {
+        const now = await api.snapshot(runId).catch(() => null);
+        if (closed) return;
+        if (!now) {
+          retry = setTimeout(reconnect, 5000); // offline, or the server is restarting
+          return;
+        }
+        setSnap(now);
+        if (now.status !== "running" && now.status !== "awaiting_approval") finish(now.status);
+        else connect();
+      };
+      connect();
     })();
     return () => {
       closed = true;
+      clearTimeout(retry);
       source?.close();
     };
   }, [runId, refresh]);

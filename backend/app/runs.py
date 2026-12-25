@@ -396,6 +396,8 @@ class RunManager:
         if queued:  # for the UI a queued run is already running: its first agent just has not started
             status = "running"
         record = self.store.run(run_id) or {}
+        if status in TERMINAL and record.get("status") == "running":
+            status = "running"  # its result is still being saved: "finished" must mean the project shows it too
         return {
             "run_id": run_id,
             "project_id": record.get("project_id"),
