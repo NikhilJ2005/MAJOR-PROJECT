@@ -55,7 +55,7 @@ The design (`agent/state.py`) supports:
 - typed fields: str, text, int, float, decimal, bool, date, datetime, **json**
 - enums with **state machines**, e.g. `draft → running → done | failed`; a forbidden change returns 409
 - foreign keys with **delete rules** (`cascade`, `restrict`, `set_null`) and **indexes**
-- per-entity access: `any_user`, `owner` (private rows), `admin`
+- per-entity access: `any_user`, `owner` (private rows: the owner, admins, and staff roles with an action on them), `admin`
 - **custom actions** with business rules, e.g. `POST /orders/{id}/checkout`
 - **live updates**: `GET /<table>/stream` (Server-Sent Events) in all three frameworks; the frontend listens to it
 - **roles** (e.g. client, freelancer, dispute_admin) on entities and actions; admins assign staff roles

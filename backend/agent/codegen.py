@@ -16,7 +16,7 @@ from typing import Any
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from .stacks import Stack, get_stack
-from .state import FEATURES, EntitySpec, FieldSpec, ProjectSpec, pluralize, to_snake
+from .state import FEATURES, ActionSpec, EntitySpec, FieldSpec, ProjectSpec, pluralize, to_snake
 
 TEMPLATE_ROOT = Path(__file__).parent / "templates"
 
@@ -117,9 +117,21 @@ def search_field(e: EntitySpec) -> str | None:
     return None
 
 
+def staff_roles(spec: ProjectSpec, e: EntitySpec, action: ActionSpec | None = None) -> tuple[str, ...]:
+    """Staff roles that work with other users' private rows: those one action (or any) on a single row names.
+
+    E.g. an instructor marks a member's booking as attended. Only roles an admin assigns count: a role anyone
+    can pick at sign-up never opens other users' rows."""
+    if not e.owned or not spec.roles:
+        return ()
+    staff = {r.name for r in spec.roles if not r.self_signup}
+    actions = [action] if action else spec.actions_for(e)
+    return tuple(sorted({r for a in actions if a.on_item for r in a.roles} & staff))
+
+
 def access_text(e: EntitySpec, auth: bool) -> str:
     if e.write_access == "owner":
-        return "only the owner (rows are private to the user who created them)"
+        return "the owner, admins, and staff roles with an action on these rows (other users get 404)"
     if e.write_access == "admin":
         return "admins only (everyone can read)"
     if e.write_roles:
@@ -160,6 +172,7 @@ def _context(spec: ProjectSpec, stack: Stack, **extra: Any) -> dict[str, Any]:
         "spec": spec,
         "stack": stack,
         "access_text": lambda e: access_text(e, spec.auth),
+        "staff_roles": lambda e, action=None: staff_roles(spec, e, action),
         "entities_json": pprint.pformat(smoke_cases(spec), width=96),
         "edges_json": pprint.pformat(edge_cases(spec), width=96),
         "delete_rules_json": pprint.pformat(delete_rules(spec), width=96),
