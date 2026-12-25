@@ -1,6 +1,17 @@
+import pytest
+
 from agent.analysis import check_coverage
+from agent.codegen import render_project
+from agent.sandbox import get_sandbox
 from agent.state import ProjectSpec
-from agent.testwriter import get_test_source, parse_dispute, remove_test, valid_test_file
+from agent.testwriter import (
+    RULE_TESTS,
+    connect_helpers,
+    get_test_source,
+    parse_dispute,
+    remove_test,
+    valid_test_file,
+)
 from tests.specs import SHOP
 
 SOURCE = '''import pytest
@@ -44,3 +55,40 @@ def test_coverage_finds_uncovered_requirements():
     assert check_coverage(spec) == []
     spec.requirements.append(spec.requirements[0].model_copy(update={"id": "R9"}))
     assert check_coverage(spec) == ["R9"]
+
+
+LOGIN_TESTS = '''import uuid
+
+
+def new_user(client):
+    return login(client, f"{uuid.uuid4().hex}@example.com")
+
+
+def test_login_as_a_fixture(client, login):
+    assert login(client, "x@example.com")["Authorization"]
+
+
+def test_login_as_a_function(client):
+    assert new_user(client)["Authorization"]
+
+
+def test_unknown_fixture(client, database):
+    assert database
+'''
+
+
+@pytest.mark.parametrize("stack", ["fastapi", "flask", "django"])
+def test_ai_written_tests_can_log_in_more_users(stack):
+    """`login` works as a fixture and as a function; a test asking for a fixture nobody defines is removed."""
+    spec = ProjectSpec.model_validate({**SHOP, "stack": stack})
+    source = connect_helpers(LOGIN_TESTS, spec)
+    assert "test_unknown_fixture" not in source
+    ok, log = get_sandbox().run_tests({**render_project(spec), RULE_TESTS: source}, stack, [RULE_TESTS])
+    assert ok and "2 passed" in log, log
+
+
+def test_own_and_parametrized_arguments_are_kept():
+    spec = ProjectSpec.model_validate(SHOP)
+    source = "import pytest\n\n\n@pytest.fixture\ndef thing():\n    return 1\n\n\ndef test_own(thing, tmp_path):\n    assert thing\n"
+    assert connect_helpers(source, spec) == source
+    assert connect_helpers(SOURCE, spec) == SOURCE

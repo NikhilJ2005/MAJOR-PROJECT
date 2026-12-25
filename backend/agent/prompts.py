@@ -22,7 +22,7 @@ TEST_HELPERS = """Test helpers available in tests/conftest.py (do not redefine t
   client.patch(...), client.put(...), client.delete(...) -> response.status_code, response.json(), response.text
 - fixtures `user_headers`, `other_headers` (a second normal user), `admin_headers`: Authorization headers,
   or {} when the project has no login
-- `login(client, email)` returns headers for a new or existing user
+- fixture `login`, for more users: login(client, email) returns the headers of a new or existing user
 - when the design has roles: fixture `role_headers`, e.g. role_headers("freelancer") returns the headers of a
   user with that role (users signing up get the first sign-up role)
 The database is shared by all tests in the session: create the rows your test needs (unique values where
@@ -174,7 +174,8 @@ unknown foreign keys 409/422 and forbidden state transitions 409).
 Rules:
 - Only assert what the requirements or action rules clearly state. If a rule is vague, test the clear
   part only. Assert status codes and the fields you are sure about.
-- Use only pytest and the standard library. Each test must be independent.
+- Use only pytest, the standard library and the helpers above: a test that asks for another fixture is
+  removed. Each test must be independent.
 - 3-12 tests. Reply with exactly one block:
 ### FILE: tests/test_rules.py
 ```python
