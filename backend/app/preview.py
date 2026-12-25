@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO
@@ -47,6 +48,7 @@ class Preview:
     logfile: IO[str]
     started_at: float = field(default_factory=time.time)
     last_used: float = field(default_factory=time.time)
+    ready: bool = False  # it has answered /health
 
     @property
     def alive(self) -> bool:
@@ -70,14 +72,16 @@ class PreviewManager:
         self._previews: dict[str, Preview] = {}
         self._lock = threading.Lock()
         self._sandbox = LocalSandbox()
+        self._booting: dict[str, Future[Preview]] = {}
 
     def count(self) -> int:
         """Previews running now."""
         return len(self._previews)
 
     def get(self, run_id: str) -> Preview | None:
+        """The preview, once it answers: a page that loads it any earlier would show an error."""
         p = self._previews.get(run_id)
-        if p and p.alive:
+        if p and p.ready and p.alive:
             p.last_used = time.time()
             return p
         return None
@@ -90,15 +94,27 @@ class PreviewManager:
     def start(self, run_id: str, files: dict[str, str], stack: str = "fastapi") -> Preview:
         """Start (or restart) the preview for a run. Blocks until /health answers.
 
-        A game (stack "game") is a static site: a tiny standard-library server serves it, with no set-up.
-        """
-        game = stack == "game"
-        chosen = None if game else get_stack(stack)
-        if game:
-            from agent.games import static_server
-            from agent.games.render import with_assets
+        Two requests at the same time (two tabs, a page that asks twice) share one start."""
+        with self._lock:
+            started = self._booting.get(run_id)
+            if started is None:
+                mine = self._booting[run_id] = Future()
+        if started is not None:
+            return started.result()
+        try:
+            preview = self._boot(run_id, files, stack)
+        except BaseException as exc:
+            mine.set_exception(exc)
+            raise
+        else:
+            mine.set_result(preview)
+            return preview
+        finally:
+            with self._lock:
+                self._booting.pop(run_id, None)
 
-            files = {**with_assets(files), "_vibestack_serve.py": Path(static_server.__file__).read_text()}
+    def _boot(self, run_id: str, files: dict[str, str], stack: str) -> Preview:
+        chosen = get_stack(stack)
         with self._lock:
             self._reap_idle()
             self._stop(run_id)
@@ -111,14 +127,14 @@ class PreviewManager:
             workdir = Path(tempfile.mkdtemp(prefix=f"vibestack-preview-{run_id}-"))
             write_tree(workdir, files)
             self._sandbox.hand_over(workdir)
-            ok, out = (True, "") if game else self._sandbox.prepare(workdir, chosen)
+            ok, out = self._sandbox.prepare(workdir, chosen)
             if not ok:
                 shutil.rmtree(workdir, ignore_errors=True)
                 raise PreviewError(f"generated app could not be prepared:\n{out[-2000:]}")
             port = free_port()
             key = secrets.token_urlsafe(16)
             logfile = open(workdir / "preview.log", "w")  # noqa: SIM115 - owned by the process
-            args = ["_vibestack_serve.py", str(port)] if game else chosen.boot_args(port, root_path=f"/preview/{key}")
+            args = chosen.boot_args(port, root_path=f"/preview/{key}")
             proc = self._sandbox.spawn(
                 [sys.executable, *args],
                 workdir,
@@ -135,6 +151,7 @@ class PreviewManager:
                 break
             try:
                 if httpx.get(f"{preview.base_url}/health", timeout=1.0, trust_env=False).status_code == 200:
+                    preview.ready = True
                     return preview
             except httpx.HTTPError:
                 pass

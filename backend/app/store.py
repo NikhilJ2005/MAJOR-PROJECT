@@ -133,8 +133,10 @@ class Store:
                     id=project_id, owner=owner_id, name=name[:80], stack=stack, now=now)
         return project_id
 
+    # Browser games are no longer supported: projects of that kind from before are left out below.
+
     def project(self, project_id: str, owner_id: int) -> dict[str, Any] | None:
-        return self._one("SELECT * FROM projects WHERE id = :id AND owner_id = :owner", id=project_id, owner=owner_id)
+        return self._one("SELECT * FROM projects WHERE id = :id AND owner_id = :owner AND stack != 'game'", id=project_id, owner=owner_id)
 
     def projects_for(self, owner_id: int, limit: int = 50) -> list[dict[str, Any]]:
         return self._rows(
@@ -142,7 +144,7 @@ class Store:
                       (SELECT COUNT(*) FROM runs v WHERE v.project_id = p.id) AS versions,
                       (SELECT v.status FROM runs v WHERE v.project_id = p.id ORDER BY v.version DESC LIMIT 1) AS latest_status
                FROM projects p LEFT JOIN runs r ON r.id = p.current_run_id
-               WHERE p.owner_id = :owner ORDER BY p.updated_at DESC LIMIT :limit""",
+               WHERE p.owner_id = :owner AND p.stack != 'game' ORDER BY p.updated_at DESC LIMIT :limit""",
             owner=owner_id, limit=limit,
         )
 
