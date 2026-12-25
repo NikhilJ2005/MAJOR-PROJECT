@@ -16,7 +16,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import REAL, create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError  # noqa: F401  (re-exported: duplicate email)
 
 SCHEMA = [
@@ -24,7 +24,7 @@ SCHEMA = [
         id INTEGER PRIMARY KEY,
         email TEXT UNIQUE NOT NULL,
         password_hash TEXT NOT NULL,
-        created_at REAL NOT NULL
+        created_at DOUBLE PRECISION NOT NULL
     )""",
     """CREATE TABLE IF NOT EXISTS projects (
         id TEXT PRIMARY KEY,
@@ -32,8 +32,8 @@ SCHEMA = [
         name TEXT NOT NULL,
         stack TEXT NOT NULL,
         current_run_id TEXT,
-        created_at REAL NOT NULL,
-        updated_at REAL NOT NULL
+        created_at DOUBLE PRECISION NOT NULL,
+        updated_at DOUBLE PRECISION NOT NULL
     )""",
     """CREATE TABLE IF NOT EXISTS runs (
         id TEXT PRIMARY KEY,
@@ -41,10 +41,10 @@ SCHEMA = [
         prompt TEXT NOT NULL,
         stack TEXT NOT NULL,
         status TEXT NOT NULL,
-        created_at REAL NOT NULL,
-        finished_at REAL,
+        created_at DOUBLE PRECISION NOT NULL,
+        finished_at DOUBLE PRECISION,
         tokens INTEGER DEFAULT 0,
-        cost_usd REAL DEFAULT 0,
+        cost_usd DOUBLE PRECISION DEFAULT 0,
         repairs INTEGER DEFAULT 0,
         bugs_found INTEGER DEFAULT 0,
         bugs_fixed INTEGER DEFAULT 0
@@ -60,8 +60,8 @@ SCHEMA = [
         message TEXT,
         steps TEXT,
         token TEXT NOT NULL,
-        created_at REAL NOT NULL,
-        updated_at REAL NOT NULL
+        created_at DOUBLE PRECISION NOT NULL,
+        updated_at DOUBLE PRECISION NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS runs_by_owner ON runs(owner_id, created_at)",
     "CREATE INDEX IF NOT EXISTS projects_by_owner ON projects(owner_id, updated_at)",
@@ -85,6 +85,11 @@ class Store:
                 for name, kind in columns.items():
                     if name not in existing:
                         db.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {kind}"))
+            if not sqlite:  # older databases: Postgres's REAL is 4 bytes, which rounds a timestamp to about 2 minutes
+                for table in ("users", "projects", "runs", "deployments"):
+                    for c in inspect(db).get_columns(table):
+                        if isinstance(c["type"], REAL):
+                            db.execute(text(f"ALTER TABLE {table} ALTER COLUMN {c['name']} TYPE DOUBLE PRECISION"))
         with self.engine.begin() as db:
             db.execute(text("CREATE INDEX IF NOT EXISTS runs_by_project ON runs(project_id, version)"))
 

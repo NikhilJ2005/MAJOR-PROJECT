@@ -42,6 +42,12 @@ def role_headers(client, admin_headers):
 {% endif %}
 
 
+@pytest.fixture(scope="session", name="login")
+def login_fixture():
+    """`login` for tests that ask for it as a fixture: login(client, "someone@example.com") -> headers."""
+    return login
+
+
 @pytest.fixture(scope="session")
 def user_headers(client):
     """A normal logged-in user."""

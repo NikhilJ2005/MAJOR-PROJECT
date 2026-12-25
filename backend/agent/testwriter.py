@@ -45,7 +45,46 @@ def write_rule_tests(llm: Any, spec: ProjectSpec, stream: Any = None) -> tuple[s
     # The tests decide what "correct" means for the whole build: worth the strong model.
     text, usage = ask(llm, "strong", system, user, effort="medium", stream=stream)
     source = parse_file_blocks(text).get(RULE_TESTS)
-    return (source if source and valid_test_file(source) else None), usage
+    if not source or not valid_test_file(source):
+        return None, usage
+    source = connect_helpers(source, spec)
+    return (source if valid_test_file(source) else None), usage
+
+
+# The fixtures of the generated tests/conftest.py, and the pytest built-ins a rule test may sensibly use.
+HELPER_FIXTURES = frozenset({"client", "user_headers", "other_headers", "admin_headers", "login"})
+PYTEST_FIXTURES = frozenset({"request", "monkeypatch", "tmp_path", "tmp_path_factory", "caplog", "capsys", "recwarn", "subtests"})
+
+
+def connect_helpers(source: str, spec: ProjectSpec) -> str:
+    """Make every test runnable: import `login` where it is called as a plain function, and remove tests that
+    ask for a fixture nobody defines. No repair of the app could ever make those pass."""
+    tree = ast.parse(source)
+    functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
+    own = {f.name for f in functions if any("fixture" in ast.unparse(d) for d in f.decorator_list)}
+    known = HELPER_FIXTURES | PYTEST_FIXTURES | own | ({"role_headers"} if spec.roles else set())
+    for f in functions:
+        params = " ".join(ast.unparse(d) for d in f.decorator_list if "parametrize" in ast.unparse(d))
+        needed = [a.arg for a in f.args.args[: len(f.args.args) - len(f.args.defaults)]]
+        if f.name.startswith("test_") and any(n not in known and not re.search(rf"\b{n}\b", params) for n in needed):
+            source = remove_test(source, f.name)
+    return _import_login(source)
+
+
+def _import_login(source: str) -> str:
+    tree = ast.parse(source)
+    defined = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    defined |= {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.Import | ast.ImportFrom) for a in n.names}
+    if "login" in defined:
+        return source
+    for f in (n for n in tree.body if isinstance(n, ast.FunctionDef)):
+        uses = any(isinstance(n, ast.Name) and n.id == "login" for n in ast.walk(f))
+        if uses and "login" not in {a.arg for a in f.args.args + f.args.kwonlyargs}:
+            future = [n.end_lineno for n in tree.body if isinstance(n, ast.ImportFrom) and n.module == "__future__"]
+            lines = source.splitlines(keepends=True)
+            at = max(future, default=0)
+            return "".join([*lines[:at], "from tests.conftest import login\n", *lines[at:]])
+    return source
 
 
 def needs_rule_tests(spec: ProjectSpec) -> bool:
