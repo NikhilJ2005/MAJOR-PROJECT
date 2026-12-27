@@ -3,7 +3,7 @@ import json
 from agent import llm as llm_mod
 from agent.codegen import render_project
 from agent.fake_llm import FakeLLM
-from agent.frontend import CONFIG, UI, check_frontend
+from agent.frontend import CONFIG, UI, check_frontend, frontend_config
 from agent.graph import build_graph, initial_state
 from agent.healing import classify_error, locate_failing_file
 from agent.state import ProjectSpec
@@ -110,3 +110,22 @@ def test_contract_check_covers_views_charts_and_formats():
     assert len(problems) == 5, text
     for part in ("kanban", "label_field", "without group_by", "not a date", "formats.Invoice.nothing"):
         assert part in text
+
+
+def test_actions_say_which_status_they_lead_to():
+    """The app offers "Cancel booking" and not a second, plain "cancelled" button that would skip its rules."""
+    spec = ProjectSpec.model_validate({
+        "project_name": "gym", "auth": True, "entities": [{"name": "Booking", "fields": [
+            {"name": "status", "choices": ["confirmed", "attended", "cancelled", "paid"],
+             "transitions": {"confirmed": ["attended", "cancelled", "paid"]}}]}],
+        "actions": [
+            {"name": "cancel_booking", "entity": "Booking", "path": "/{item_id}/cancel", "description": "Frees the seat"},
+            {"name": "mark_attended", "entity": "Booking", "path": "/{item_id}/attend", "kind": "transition",
+             "field": "status", "target": "attended", "description": "x"},
+            {"name": "pay", "entity": "Booking", "path": "/{item_id}/pay", "description": "x"},
+            {"name": "send_reminder", "entity": "Booking", "path": "/{item_id}/remind", "description": "x"},
+        ]})
+    actions = {a["name"]: a["moves_to"] for a in frontend_config(spec)["entities"][0]["actions"]}
+    assert actions == {"cancel_booking": {"field": "status", "state": "cancelled"},
+                       "mark_attended": {"field": "status", "state": "attended"},
+                       "pay": {"field": "status", "state": "paid"}, "send_reminder": None}

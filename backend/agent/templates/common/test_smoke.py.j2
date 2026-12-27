@@ -103,6 +103,12 @@ def test_crud(client, entity, user_headers, other_headers, admin_headers):
     r = client.get(f"{base}/", headers=headers)
     assert r.status_code == 200, r.text
     assert any(row["id"] == item["id"] for row in r.json())
+    newest = client.get(f"{base}/", params={"sort": "-id", "limit": 1}, headers=headers).json()
+    assert [row["id"] for row in newest] == [item["id"]]
+    assert client.get(f"{base}/", params={"sort": "nonsense"}, headers=headers).status_code == 422
+    for name in entity["filters"]:
+        rows = client.get(f"{base}/", params={name: item[name]}, headers=headers).json()
+        assert rows and all(row[name] == item[name] for row in rows)
 
     if entity["access"] == "owner":
         assert client.get(f"{base}/{item['id']}", headers=other_headers).status_code == 404

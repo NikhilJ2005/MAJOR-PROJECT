@@ -64,9 +64,28 @@ with sync_playwright() as p:
     inner.evaluate("location.hash = '#/invoices'")
     paid = app.locator("tbody tr", has_text="paid").filter(has_not_text="open").first
     paid.wait_for(timeout=10000)
-    assert paid.get_by_role("button", name="pay", exact=True).count() == 0, "a paid invoice still offers pay"
+    assert paid.get_by_role("button", name="Pay", exact=True).count() == 0, "a paid invoice still offers pay"
     assert "$" in app.locator("tbody").inner_text(), "money is not shown in a currency"
-    assert "Appointment #" in app.locator("tbody").inner_text(), "linked rows have no readable name"
+    assert "Dr. " in app.locator("tbody").inner_text(), "linked rows have no readable name"
+    # One record: its progress, what belongs to it, and the next step as a button.
+    inner.evaluate("location.hash = '#/appointments'")
+    app.get_by_role("button", name="Booked", exact=True).click()
+    app.get_by_role("button", name="Check in", exact=True).first.wait_for(timeout=10000)
+    app.locator("tbody tr").first.click()
+    app.get_by_role("list", name="Progress").wait_for(timeout=10000)
+    app.get_by_role("heading", name="Invoices").wait_for(timeout=10000)
+    guest.screenshot(path=f"{SP}/g5a-record.png")
+    app.get_by_role("button", name="Check in", exact=True).click()
+    app.get_by_text("Check in: now checked in").wait_for(timeout=10000)
+    app.get_by_role("button", name="Complete", exact=True).wait_for(timeout=10000)
+    # See it as someone else: a patient cannot check anybody in.
+    app.get_by_label("View as").locator("visible=true").select_option(index=1)
+    app.get_by_text("You now see the app as a patient").wait_for(timeout=10000)
+    inner.evaluate("location.hash = '#/appointments'")
+    app.locator("tbody tr").first.wait_for(timeout=10000)
+    assert app.get_by_role("button", name="Check in", exact=True).count() == 0, "a patient may check in"
+    app.get_by_label("View as").locator("visible=true").select_option(index=0)
+    app.get_by_text("You now see the app as an admin").wait_for(timeout=10000)
     inner.evaluate("location.hash = '#/appointments'")
     app.get_by_role("tab", name="▥ Board").click()
     app.get_by_text("checked in").first.wait_for(timeout=10000)

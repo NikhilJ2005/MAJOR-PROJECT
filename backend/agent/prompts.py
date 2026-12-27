@@ -4,7 +4,8 @@
 
 CONTRACT = """HTTP contract (the tests check exactly this, whatever the framework):
 - POST /<table>/ -> 201 with the created row as JSON (id, created_at, every field; owner_id for private data)
-- GET /<table>/ -> 200 JSON list; query params skip, limit, q (text search) and one filter per foreign key
+- GET /<table>/ -> 200 JSON list; query params skip, limit, q (text search), sort (a field, or
+  -field for descending) and one filter per foreign key and per field with choices
 - GET /<table>/<id> -> 200 or 404;  PATCH /<table>/<id> -> 200 updated row;  DELETE /<table>/<id> -> 204
 - Custom actions: <METHOD> /<table>/<id>/<word> or /<table>/<word> -> 200 with a JSON object. Each action's
   declared "inputs" are its JSON body (GET: query params) with exactly those names; a missing required input

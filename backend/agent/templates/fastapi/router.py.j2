@@ -31,6 +31,9 @@ from app.security import get_current_user, require_admin, {% if spec.roles %}req
 router = APIRouter(prefix="/{{ e.table }}", tags=["{{ e.name }}"])
 
 
+SORTABLE = {{ tojson(sort_fields(e)) }}
+
+
 def _get_or_404(db: Session, item_id: int{% if e.owned %}, user: User, staff: tuple[str, ...] = (){% endif %}, lock: bool = False) -> {{ e.name }}:
     """The row, or 404. lock=True: SELECT ... FOR UPDATE, so concurrent changes wait for this transaction."""
     obj = db.get({{ e.name }}, item_id, with_for_update=lock or None)
@@ -151,6 +154,10 @@ def list_{{ e.table }}(
 {% for fk in e.foreign_keys %}
     {{ fk.name }}: int | None = Query(None, description="Only items with this {{ fk.name }}"),
 {% endfor %}
+{% for f in filter_fields(e) %}
+    {{ f.name }}: str | None = Query(None, description="Only items with this {{ f.name }}"),
+{% endfor %}
+    sort: str = Query("id", description="A field to sort by; -field for descending"),
     db: Session = Depends(get_db),
 {% if e.owned %}
     user: User = Depends(get_current_user),
@@ -169,8 +176,15 @@ def list_{{ e.table }}(
     if {{ fk.name }} is not None:
         stmt = stmt.where({{ e.name }}.{{ fk.name }} == {{ fk.name }})
 {% endfor %}
+{% for f in filter_fields(e) %}
+    if {{ f.name }} is not None:
+        stmt = stmt.where({{ e.name }}.{{ f.name }} == {{ f.name }})
+{% endfor %}
+    if sort.lstrip("-") not in SORTABLE:
+        raise ApiError(422, f"cannot sort by {sort}")
+    column = getattr({{ e.name }}, sort.lstrip("-"))
     response.headers["X-Total-Count"] = str(db.scalar(select(func.count()).select_from(stmt.subquery())))
-    return db.scalars(stmt.order_by({{ e.name }}.id).offset(skip).limit(limit)).all()
+    return db.scalars(stmt.order_by(column.desc() if sort.startswith("-") else column, {{ e.name }}.id).offset(skip).limit(limit)).all()
 
 
 @router.get("/{item_id}", response_model={{ e.name }}Read)

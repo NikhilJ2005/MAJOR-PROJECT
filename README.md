@@ -70,7 +70,7 @@ Every generated project contains:
 
 | | |
 |---|---|
-| Frontend | a complete React + Tailwind app (no build step; vendored, works offline). It has a login, a dashboard with charts, and a page per entity with table, **kanban** and **calendar** views and **CSV export**. Forms are built from the field rules, and live updates arrive as they happen. Action buttons appear **only in the states they apply in** and only for roles that may use them. Dates, money and statuses are **formatted for people**, and linked rows have readable names |
+| Frontend | a complete React + Tailwind app (no build step; vendored, works offline). It has a login, a dashboard (key numbers, what **needs attention**, what is coming up, charts), a list per table with **kanban** and **calendar** views, status filters, sorting and CSV export, and a **page per record** with its progress, linked records and history. **View as** switches between demo people of every role. Forms are built from the field rules, and live updates arrive as they happen. Each row offers one main step. Action buttons appear **only in the states they apply in** and only for roles that may use them. Dates, money and statuses are **formatted for people**, and linked rows have readable names |
 | Backend | models, schemas, services (business logic), routers, auth (scrypt + JWT, roles, refresh tokens), RFC 7807 errors, request ids, `/health` and `/ready` |
 | Database | Alembic (FastAPI, Flask) or Django migrations, **generated and applied once to prove they work** |
 | Tests | contract tests, edge-case tests, rule tests |

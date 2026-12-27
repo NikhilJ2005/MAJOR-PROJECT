@@ -26,12 +26,12 @@ const plainRule = (rule: string): string | null => {
 export function thingsToTry(spec: Spec): string[] {
   const tips: string[] = [];
   const first = spec.entities[0];
-  if (first) tips.push(`Open ${plural(first.name)} in the menu and add one with the “New” button.`);
+  if (first) tips.push(`Open ${plural(first.name)} in the menu and add one with the “+ New” button. Click any row to see everything about it.`);
   for (const e of spec.entities) {
     const machine = e.fields.find((f) => f.transitions && Object.keys(f.transitions).length);
     if (machine?.transitions) {
       const [from, targets] = Object.entries(machine.transitions)[0];
-      tips.push(`Move ${aOrAn(e.name)} from “${from}” to “${targets[0]}” with its → button. Moves the rules do not allow are refused.`);
+      tips.push(`Move ${aOrAn(e.name)} from “${from}” to “${targets[0]}” with the button on its row. Only the steps the rules allow are offered.`);
       break;
     }
   }
@@ -42,7 +42,7 @@ export function thingsToTry(spec: Spec): string[] {
   }
   if (spec.entities.some((e) => e.realtime)) tips.push("Open the app in a second tab: changes made in one appear live in the other.");
   const signup = (spec.roles ?? []).find((r) => r.self_signup);
-  if (signup) tips.push(`Sign out and press “${words(signup.name)}” on the sign-in page to see what ${aOrAn(signup.name)} can and cannot do.`);
+  if (signup) tips.push(`Change “View as” in the app to ${words(signup.name)}, to see what ${aOrAn(signup.name)} can and cannot do.`);
   return tips.slice(0, 5);
 }
 
