@@ -1,11 +1,11 @@
 """Demo data: the app starts with realistic rows instead of empty pages.
 
 Loaded once on start when SEED_DEMO_DATA is on (the default outside tests) and the database is empty.
-The rows come from the design (app/seed_data.json). A row that does not fit is skipped, so seeding can
-never stop the app from starting.
+The rows come from the design (app/seed_data.json), and their dates move so that they are always around
+today. A row that does not fit is skipped, so seeding can never stop the app from starting.
 {% if spec.auth %}
 Log in as {{ demo_email }} / {{ demo_password }} in dev and the live preview (DEMO_EMAIL, DEMO_PASSWORD):
-that account owns the demo rows.
+an admin. Every other demo account (see demo_login) has the same password.
 {% endif %}
 """
 
@@ -29,35 +29,39 @@ DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "") or ("{{ demo_password }}" if conf
 {% endif %}
 
 
-def _value(kind: str, value):
+def _value(kind: str, value, shift: dt.timedelta):
     if value is None:
         return None
     if kind == "date":
-        return dt.date.fromisoformat(str(value)[:10])
+        return dt.date.fromisoformat(str(value)[:10]) + shift
     if kind == "datetime":
         moment = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        return moment if moment.tzinfo else moment.replace(tzinfo=dt.timezone.utc)
+        return (moment if moment.tzinfo else moment.replace(tzinfo=dt.timezone.utc)) + shift
     if kind == "decimal":
         return Decimal(str(value))
     return value
 
 
-def _rows(entity: dict, ids: dict, owner_id):
-    """Each demo row as model keyword arguments, with foreign-key positions turned into real ids."""
+def _rows(entity: dict, ids: dict, users: list, anchor: dt.date):
+    """Each demo row as model keyword arguments: links become real ids, and dates move with today."""
+    today = dt.datetime.now(dt.timezone.utc)
+    shift, still = today.date() - anchor, dt.timedelta(0)
     for row in entity["rows"]:
-        values = {}
+        values = {"created_at": today + dt.timedelta(days=row.get("_created", 0), minutes=-7 * (len(row) % 60))}
         for name, value in row.items():
+            if name.startswith("_"):
+                continue
             target = entity["refs"].get(name)
             if target == "User":
-                value = owner_id
+                value = users[(int(value) - 1) % len(users)] if users and value is not None else None
             elif target:
                 made = ids.get(target, [])
                 value = made[(int(value) - 1) % len(made)] if made and value is not None else None
             else:
-                value = _value(entity["types"].get(name, "str"), value)
+                value = _value(entity["types"].get(name, "str"), value, still if name in entity["fixed_dates"] else shift)
             values[name] = value  # foreign keys by column (<name>_id) in every ORM
         if entity["owned"]:
-            values["owner_id"] = owner_id
+            values["owner_id"] = users[((row.get("_owner") or 1) - 1) % len(users)]
         yield values
 
 
@@ -72,40 +76,54 @@ def run() -> None:
 
 
 def demo_login() -> dict | None:
-    """The demo account's sign-in, for the login screen's "Fill in for me" button (GET /health).
+    """The demo accounts, for the buttons on the login screen (GET /health): an admin and one of every role.
 
     Only in dev and the live preview, where the password is the well-known one: in production nothing is
     shared.
     """
 {% if spec.auth %}
     if config.DEV and config.SEED_DEMO_DATA:
-        return {"email": DEMO_EMAIL, "password": DEMO_PASSWORD}
+        people = json.loads(DATA.read_text())["users"] if DATA.exists() else []
+        first: dict = {}
+        for person in people:
+            first.setdefault(person["role"], person)
+        return {"email": DEMO_EMAIL, "password": DEMO_PASSWORD, "accounts": [
+            {"role": "admin", "name": "Admin", "email": DEMO_EMAIL},
+            *({"role": role or "user", "name": p["name"], "email": p["email"]} for role, p in first.items()),
+        ]}
 {% endif %}
     return None
 {% if stack.name == "django" %}
 
 
 def _load(data: dict) -> None:
+    from django.db import transaction
+
     from app import models
 
     if not data["entities"] or getattr(models, data["entities"][0]["name"]).objects.exists():
         return
-    owner_id = None
+    users: list = []
 {% if spec.auth %}
     from app.security import hash_password
 
-    user = models.User.objects.filter(email=DEMO_EMAIL).first()
-    if user is None:
-        user = models.User.objects.create(email=DEMO_EMAIL, password_hash=hash_password(DEMO_PASSWORD))
-    owner_id = user.id
+    hashed = hash_password(DEMO_PASSWORD)  # one hash for all: hashing is slow on purpose
+    for person in [{"email": DEMO_EMAIL}, *data["users"]]:
+        user, _ = models.User.objects.get_or_create(email=person["email"], defaults={
+            "password_hash": hashed{% if spec.roles %}, **({"role": person["role"]} if person.get("role") else {}){% endif %}})
+        users.append(user.id)
+    users = users[1:]  # the rows belong to people, not to the admin
 {% endif %}
     ids: dict = {}
     for entity in data["entities"]:
         model = getattr(models, entity["name"])
         made = ids.setdefault(entity["name"], [])
-        for values in _rows(entity, ids, owner_id):
+        for values in _rows(entity, ids, users, dt.date.fromisoformat(data["anchor"])):
+            created = values.pop("created_at")
             try:
-                made.append(model.objects.create(**values).id)
+                with transaction.atomic():
+                    made.append(model.objects.create(**values).id)
+                    model.objects.filter(id=made[-1]).update(created_at=created)  # auto_now_add ignores a given value
             except Exception as exc:
                 log.warning("skipped a demo %s: %s", entity["name"], exc)
     log.info("loaded demo data: %s", ", ".join(f"{len(v)} {k}" for k, v in ids.items()))
@@ -120,32 +138,53 @@ def _load(data: dict) -> None:
     try:
         if not data["entities"] or db.query(getattr(models, data["entities"][0]["name"])).first() is not None:
             return
-        owner_id = None
+        users: list = []
 {% if spec.auth %}
         from app.security import hash_password
 
-        user = db.query(models.User).filter(models.User.email == DEMO_EMAIL).first()
-        if user is None:
-            user = models.User(email=DEMO_EMAIL, password_hash=hash_password(DEMO_PASSWORD))
-            db.add(user)
-            db.commit()
-            log.info("demo account: %s", DEMO_EMAIL)
-        owner_id = user.id
+        hashed = hash_password(DEMO_PASSWORD)  # one hash for all: hashing is slow on purpose
+        for person in [{"email": DEMO_EMAIL}, *data["users"]]:
+            user = db.query(models.User).filter(models.User.email == person["email"]).first()
+            if user is None:
+                user = models.User(email=person["email"], password_hash=hashed{% if spec.roles %},
+                                   **({"role": person["role"]} if person.get("role") else {}){% endif %})
+                db.add(user)
+                db.commit()
+            users.append(user.id)
+        log.info("demo accounts: %s and %d more", DEMO_EMAIL, len(users) - 1)
+        users = users[1:]  # the rows belong to people, not to the admin
 {% endif %}
         ids: dict = {}
         for entity in data["entities"]:
             model = getattr(models, entity["name"])
-            made = ids.setdefault(entity["name"], [])
-            for values in _rows(entity, ids, owner_id):
-                try:
-                    row = model(**values)
-                    db.add(row)
-                    db.commit()
-                    made.append(row.id)
-                except Exception as exc:
-                    db.rollback()
-                    log.warning("skipped a demo %s: %s", entity["name"], exc)
+            wanted = list(_rows(entity, ids, users, dt.date.fromisoformat(data["anchor"])))
+            ids[entity["name"]] = _insert(db, model, wanted)
         log.info("loaded demo data: %s", ", ".join(f"{len(v)} {k}" for k, v in ids.items()))
     finally:
         db.close()
+
+
+def _insert(db, model, wanted: list[dict]) -> list[int]:
+    """A whole table at once; if one row does not fit, row by row without it."""
+    try:
+        made = [model(**values) for values in wanted]
+        for row in made:
+            db.add(row)
+            db.flush()
+        ids = [row.id for row in made]
+        db.commit()
+        return ids
+    except Exception:
+        db.rollback()
+    ids = []
+    for values in wanted:
+        try:
+            row = model(**values)
+            db.add(row)
+            db.commit()
+            ids.append(row.id)
+        except Exception as exc:
+            db.rollback()
+            log.warning("skipped a demo %s: %s", model.__name__, exc)
+    return ids
 {% endif %}

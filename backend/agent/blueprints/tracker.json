@@ -117,7 +117,7 @@
       "name": "APP Sprint 7",
       "starts_on": "2026-10-26",
       "ends_on": "2026-11-08",
-      "status": "planned"
+      "status": "active"
      },
      {
       "project_id": 1,
@@ -125,6 +125,34 @@
       "starts_on": "2026-10-05",
       "ends_on": "2026-10-18",
       "status": "closed"
+     },
+     {
+      "project_id": 2,
+      "name": "APP Sprint 6",
+      "starts_on": "2026-10-05",
+      "ends_on": "2026-10-18",
+      "status": "closed"
+     },
+     {
+      "project_id": 3,
+      "name": "OPS Sprint 3",
+      "starts_on": "2026-10-19",
+      "ends_on": "2026-11-01",
+      "status": "active"
+     },
+     {
+      "project_id": 3,
+      "name": "OPS Sprint 2",
+      "starts_on": "2026-10-05",
+      "ends_on": "2026-10-18",
+      "status": "closed"
+     },
+     {
+      "project_id": 1,
+      "name": "WEB Sprint 15",
+      "starts_on": "2026-11-02",
+      "ends_on": "2026-11-15",
+      "status": "planned"
      }
     ]
    },
@@ -211,7 +239,7 @@
      {
       "project_id": 1,
       "sprint_id": 1,
-      "title": "Contact form spam",
+      "title": "Contact form lets spam through",
       "kind": "bug",
       "priority": "critical",
       "story_points": 3,
@@ -251,6 +279,200 @@
       "priority": "critical",
       "story_points": 5,
       "status": "todo"
+     },
+     {
+      "project_id": 1,
+      "sprint_id": 1,
+      "title": "Pricing page with three plans",
+      "kind": "story",
+      "priority": "high",
+      "story_points": 5,
+      "status": "done"
+     },
+     {
+      "project_id": 1,
+      "sprint_id": 1,
+      "title": "Images are not lazy-loaded",
+      "kind": "bug",
+      "priority": "medium",
+      "story_points": 2,
+      "status": "done"
+     },
+     {
+      "project_id": 1,
+      "sprint_id": 3,
+      "title": "New logo in the header",
+      "kind": "task",
+      "priority": "low",
+      "story_points": 1,
+      "status": "done"
+     },
+     {
+      "project_id": 1,
+      "sprint_id": 3,
+      "title": "Cookie banner blocks the menu on phones",
+      "kind": "bug",
+      "priority": "high",
+      "story_points": 2,
+      "status": "done"
+     },
+     {
+      "project_id": 1,
+      "sprint_id": 3,
+      "title": "Blog index with tags",
+      "kind": "story",
+      "priority": "medium",
+      "story_points": 5,
+      "status": "done"
+     },
+     {
+      "project_id": 1,
+      "sprint_id": 1,
+      "title": "Accessibility pass on forms",
+      "kind": "task",
+      "priority": "high",
+      "story_points": 3,
+      "status": "in_progress"
+     },
+     {
+      "project_id": 2,
+      "sprint_id": 4,
+      "title": "Dark mode",
+      "kind": "story",
+      "priority": "medium",
+      "story_points": 8,
+      "status": "done"
+     },
+     {
+      "project_id": 2,
+      "sprint_id": 4,
+      "title": "Offline cache for the feed",
+      "kind": "story",
+      "priority": "high",
+      "story_points": 13,
+      "status": "done"
+     },
+     {
+      "project_id": 2,
+      "sprint_id": 4,
+      "title": "Profile photo is rotated on upload",
+      "kind": "bug",
+      "priority": "medium",
+      "story_points": 2,
+      "status": "done"
+     },
+     {
+      "project_id": 2,
+      "sprint_id": 2,
+      "title": "Biometric login",
+      "kind": "story",
+      "priority": "high",
+      "story_points": 8,
+      "status": "in_progress"
+     },
+     {
+      "project_id": 2,
+      "sprint_id": 2,
+      "title": "Share sheet shows the wrong title",
+      "kind": "bug",
+      "priority": "low",
+      "story_points": 1,
+      "status": "in_review"
+     },
+     {
+      "project_id": 2,
+      "sprint_id": 2,
+      "title": "Update to the new SDK",
+      "kind": "task",
+      "priority": "medium",
+      "story_points": 3,
+      "status": "todo"
+     },
+     {
+      "project_id": 3,
+      "sprint_id": 5,
+      "title": "Alert when disk usage passes 80%",
+      "kind": "story",
+      "priority": "high",
+      "story_points": 3,
+      "status": "in_progress"
+     },
+     {
+      "project_id": 3,
+      "sprint_id": 5,
+      "title": "Backups are not tested",
+      "kind": "task",
+      "priority": "critical",
+      "story_points": 5,
+      "status": "in_progress"
+     },
+     {
+      "project_id": 3,
+      "sprint_id": 5,
+      "title": "Move cron jobs to the queue",
+      "kind": "story",
+      "priority": "medium",
+      "story_points": 8,
+      "status": "todo"
+     },
+     {
+      "project_id": 3,
+      "sprint_id": 5,
+      "title": "Staging certificate expires soon",
+      "kind": "bug",
+      "priority": "high",
+      "story_points": 1,
+      "status": "in_review"
+     },
+     {
+      "project_id": 3,
+      "sprint_id": 6,
+      "title": "Runbook for database failover",
+      "kind": "task",
+      "priority": "high",
+      "story_points": 3,
+      "status": "done"
+     },
+     {
+      "project_id": 3,
+      "sprint_id": 6,
+      "title": "Cut the build time in half",
+      "kind": "story",
+      "priority": "medium",
+      "story_points": 5,
+      "status": "done"
+     },
+     {
+      "project_id": 1,
+      "title": "Newsletter sign-up in the footer",
+      "kind": "story",
+      "priority": "low",
+      "story_points": 2,
+      "status": "backlog"
+     },
+     {
+      "project_id": 2,
+      "title": "Tablet layout",
+      "kind": "story",
+      "priority": "low",
+      "story_points": 13,
+      "status": "backlog"
+     },
+     {
+      "project_id": 3,
+      "title": "Cost report per team",
+      "kind": "story",
+      "priority": "low",
+      "story_points": 5,
+      "status": "backlog"
+     },
+     {
+      "project_id": 1,
+      "title": "Translate the site to German",
+      "kind": "story",
+      "priority": "medium",
+      "story_points": 8,
+      "status": "backlog"
      }
     ]
    },
@@ -280,6 +502,42 @@
      {
       "issue_id": 6,
       "body": "Reproduced on Pixel 9, stack trace attached."
+     },
+     {
+      "issue_id": 1,
+      "body": "A poster image first would help on slow phones."
+     },
+     {
+      "issue_id": 12,
+      "body": "The date picker cannot be used with a keyboard."
+     },
+     {
+      "issue_id": 16,
+      "body": "Works on Face ID, fingerprint next."
+     },
+     {
+      "issue_id": 19,
+      "body": "80% is late for the logs disk, let us say 70%."
+     },
+     {
+      "issue_id": 20,
+      "body": "Restore took 41 minutes on staging."
+     },
+     {
+      "issue_id": 22,
+      "body": "New certificate requested, waiting for DNS."
+     },
+     {
+      "issue_id": 17,
+      "body": "Fixed, the title came from the previous post."
+     },
+     {
+      "issue_id": 18,
+      "body": "Two breaking changes in the camera module."
+     },
+     {
+      "issue_id": 7,
+      "body": "Legal wants the yearly price to show the total."
      }
     ]
    }

@@ -18,7 +18,7 @@ from app import tokens
 from app.errors import ApiError
 from app.models.user import User
 from app.schemas.user import {% if refresh %}RefreshIn, {% endif %}{% if spec.roles %}RoleChange, {% endif %}Token, UserCreate, UserRead
-from app.security import {% if spec.roles %}ROLES, {% endif %}create_access_token, current_user, hash_password, login_ok{% if spec.roles %}, require_admin, signup_role{% endif %}
+from app.security import {% if spec.roles %}ROLES, {% endif %}create_access_token, current_user, hash_password, login_ok, people{% if spec.roles %}, require_admin, signup_role{% endif %}
 
 
 def _body(request) -> dict:
@@ -97,6 +97,12 @@ def logout(request):
 def me(request):
     _only(request, "GET")
     return JsonResponse(_user_json(current_user(request)))
+
+
+def list_people(request):
+    """Names for the user ids in the data."""
+    _only(request, "GET")
+    return JsonResponse(people(current_user(request), User.objects.order_by("id")[:500]), safe=False)
 {% if spec.roles %}
 
 
@@ -139,6 +145,7 @@ urlpatterns = [
     path("auth/logout", logout),
 {% endif %}
     path("auth/me", me),
+    path("auth/people", list_people),
 {% if spec.roles %}
     path("auth/roles", roles),
     path("auth/users", list_users),

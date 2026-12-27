@@ -86,7 +86,7 @@
       "escrow_balance": 3000
      },
      {
-      "label": "Sam (freelancer)",
+      "label": "Tax reserve",
       "currency": "USD",
       "available_balance": 1320,
       "escrow_balance": 0
@@ -177,6 +177,55 @@
       "budget": 800,
       "category": "writing",
       "status": "cancelled"
+     },
+     {
+      "title": "Booking site for a yoga studio",
+      "description": "Class calendar with online payment.",
+      "budget": 3200,
+      "category": "web",
+      "status": "in_progress"
+     },
+     {
+      "title": "Android app performance audit",
+      "description": "Cut the cold start below 2 seconds.",
+      "budget": 1800,
+      "category": "mobile",
+      "status": "completed"
+     },
+     {
+      "title": "Pitch deck design",
+      "description": "15 slides for a seed round.",
+      "budget": 700,
+      "category": "design",
+      "status": "open"
+     },
+     {
+      "title": "Customer churn model",
+      "description": "Notebook, report and a scoring script.",
+      "budget": 4200,
+      "category": "data",
+      "status": "in_progress"
+     },
+     {
+      "title": "Product pages for a skincare shop",
+      "description": "20 descriptions, 150 words each.",
+      "budget": 600,
+      "category": "writing",
+      "status": "completed"
+     },
+     {
+      "title": "Internal tool for invoices",
+      "description": "React admin with PDF export.",
+      "budget": 5200,
+      "category": "web",
+      "status": "open"
+     },
+     {
+      "title": "Restaurant menu app",
+      "description": "QR menu with allergens in 3 languages.",
+      "budget": 2800,
+      "category": "mobile",
+      "status": "in_progress"
      }
     ]
    },
@@ -258,6 +307,34 @@
       "days": 7,
       "cover_letter": "Branding for 12 cafes so far.",
       "status": "accepted"
+     },
+     {
+      "job_id": 6,
+      "amount": 3000,
+      "days": 21,
+      "cover_letter": "I built the booking system of two gyms.",
+      "status": "accepted"
+     },
+     {
+      "job_id": 8,
+      "amount": 650,
+      "days": 5,
+      "cover_letter": "Former agency designer, 40 decks last year.",
+      "status": "pending"
+     },
+     {
+      "job_id": 9,
+      "amount": 4000,
+      "days": 25,
+      "cover_letter": "Data scientist, churn models for two telcos.",
+      "status": "accepted"
+     },
+     {
+      "job_id": 11,
+      "amount": 5000,
+      "days": 35,
+      "cover_letter": "I can start on Monday and demo every Friday.",
+      "status": "pending"
      }
     ]
    },
@@ -351,6 +428,76 @@
       "amount": 1500,
       "due_on": "2026-12-01",
       "state": "draft"
+     },
+     {
+      "job_id": 6,
+      "title": "Class calendar",
+      "amount": 1400,
+      "due_on": "2026-11-05",
+      "state": "released"
+     },
+     {
+      "job_id": 6,
+      "title": "Online payment",
+      "amount": 1600,
+      "due_on": "2026-11-05",
+      "state": "funded"
+     },
+     {
+      "job_id": 7,
+      "title": "Profiling report",
+      "amount": 600,
+      "due_on": "2026-11-05",
+      "state": "released"
+     },
+     {
+      "job_id": 7,
+      "title": "Fixes and re-test",
+      "amount": 1200,
+      "due_on": "2026-11-05",
+      "state": "released"
+     },
+     {
+      "job_id": 9,
+      "title": "Data cleaning notebook",
+      "amount": 1300,
+      "due_on": "2026-11-05",
+      "state": "approved"
+     },
+     {
+      "job_id": 9,
+      "title": "Model and report",
+      "amount": 2000,
+      "due_on": "2026-11-05",
+      "state": "disputed"
+     },
+     {
+      "job_id": 10,
+      "title": "First ten descriptions",
+      "amount": 300,
+      "due_on": "2026-11-05",
+      "state": "released"
+     },
+     {
+      "job_id": 10,
+      "title": "Last ten descriptions",
+      "amount": 300,
+      "due_on": "2026-11-05",
+      "state": "released"
+     },
+     {
+      "job_id": 12,
+      "title": "Menu data model",
+      "amount": 800,
+      "due_on": "2026-11-05",
+      "state": "submitted"
+     },
+     {
+      "job_id": 12,
+      "title": "Translations",
+      "amount": 700,
+      "due_on": "2026-11-05",
+      "state": "draft"
      }
     ]
    },
@@ -387,8 +534,8 @@
     ],
     "sample_rows": [
      {
-      "milestone_id": 1,
-      "reason": "Homepage does not match the approved mockup.",
+      "milestone_id": 11,
+      "reason": "The report leaves out the model's error rate.",
       "status": "under_review"
      },
      {
@@ -400,6 +547,11 @@
       "milestone_id": 4,
       "reason": "Two menu items missing.",
       "status": "resolved_freelancer"
+     },
+     {
+      "milestone_id": 8,
+      "reason": "Report delivered a week late.",
+      "status": "resolved_client"
      }
     ]
    }

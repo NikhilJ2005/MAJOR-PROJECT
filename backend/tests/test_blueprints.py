@@ -54,7 +54,7 @@ def test_pattern_actions_check_inputs_and_rules(stack):
     try:
         p = previews.start(f"bp-{stack}", render_project(spec), stack)
         http = httpx.Client(base_url=p.base_url, trust_env=False, timeout=10)
-        creds = {"email": "admin@vibestack.dev", "password": "demo-pass-123"}  # the demo account owns the demo rows
+        creds = {"email": "admin@vibestack.dev", "password": "demo-pass-123"}  # the admin sees all demo rows
         token = http.post("/auth/login", json=creds).json()["access_token"]
         h = {"Authorization": f"Bearer {token}"}
         wallet = http.get("/wallets/", headers=h).json()[0]

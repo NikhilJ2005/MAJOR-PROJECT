@@ -253,9 +253,19 @@ function Auth({ onLogin }) {
     setError("");
     try {
       if (mode === "register") await api("POST", "auth/register", { email, password, ...(role ? { role } : {}) });
+    } catch (e) {
+      setError(e.message);
+      return;
+    }
+    await signIn(email, password);
+  }
+  async function signIn(email, password) {
+    setError("");
+    try {
       const { data } = await api("POST", "auth/login", { email, password });
       setToken(data.access_token);
       setRefresh(data.refresh_token || "");
+      location.hash = "#/";  // whoever signs in starts at the dashboard
       onLogin((await api("GET", "auth/me")).data);
     } catch (e) {
       setError(e.message);
@@ -268,11 +278,14 @@ function Auth({ onLogin }) {
       <h1 className="mt-3 text-xl font-semibold">${mode === "login" ? `Sign in to ${APP_NAME}` : `Create your ${APP_NAME} account`}</h1>
       <p className="mb-5 text-sm text-slate-500">${UI.tagline || ""}</p>
       ${DEMO && mode === "login" && html`<div className=${`mb-4 rounded-xl bg-${ACCENT}-50 p-3 text-sm ring-1 ring-slate-200`}>
-        <div className="font-medium text-slate-800">Demo account</div>
-        <div className="mt-0.5 text-xs text-slate-600">It is an admin and already has sample data.</div>
-        <div className="mt-2 font-mono text-xs text-slate-700">${DEMO.email}<br />${DEMO.password}</div>
-        <button type="button" onClick=${() => { setEmail(DEMO.email); setPassword(DEMO.password); }}
-          className=${`mt-2 rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-${ACCENT}-700 ring-1 ring-slate-200 hover:bg-slate-50`}>Fill in for me</button>
+        <div className="font-medium text-slate-800">Try it as…</div>
+        <div className="mt-0.5 text-xs text-slate-600">Demo accounts with sample data. Each one sees what its role may see.</div>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          ${(DEMO.accounts || [{ role: "admin", name: "Admin", email: DEMO.email }]).map((a) => html`<button type="button" key=${a.email} title=${`${a.name} · ${a.email}`}
+            onClick=${() => signIn(a.email, DEMO.password)}
+            className=${`rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-${ACCENT}-700 ring-1 ring-slate-200 hover:bg-slate-50`}>${title(a.role)}</button>`)}
+        </div>
+        <button type="button" onClick=${() => { setEmail(DEMO.email); setPassword(DEMO.password); }} className="mt-2 text-xs text-slate-500 hover:text-slate-700">Fill in for me</button>
       </div>`}
       <label className="block text-sm text-slate-600">Email<input type="email" required value=${email} onInput=${(e) => setEmail(e.target.value)} className=${input} /></label>
       <label className="mt-3 block text-sm text-slate-600">Password<input type="password" minLength="8" required value=${password} onInput=${(e) => setPassword(e.target.value)} className=${input} /></label>
@@ -432,6 +445,15 @@ function Drawer({ entity, row, options, onClose, onSaved, toast }) {
 
 // ---------------------------------------------------------------------------- pages
 
+/** The people behind the user ids, by name. Someone you may not look up is shown as "User #5". */
+async function people(me) {
+  try {
+    return (await api("GET", "auth/people")).data;
+  } catch {
+    return [{ id: me.id, name: me.email }];
+  }
+}
+
 function useOptions(entity, me) {
   // Rows of every entity this one points at, for dropdowns and readable labels.
   const [options, setOptions] = useState({});
@@ -439,7 +461,7 @@ function useOptions(entity, me) {
     (async () => {
       const out = {};
       for (const f of entity.fields.filter((f) => f.references)) {
-        if (f.references === "User") out.User = me ? [me] : [];
+        if (f.references === "User") out.User = me ? await people(me) : [];
         else if (entityByName[f.references]) {
           try {
             out[f.references] = (await api("GET", `${entityByName[f.references].table}/?limit=100`)).data;
@@ -735,7 +757,7 @@ function EntityPage({ entity, me, toast }) {
             <td className="px-4 py-3 font-mono text-xs text-slate-400">${row.id}</td>
             ${columns.map((f) => html`<td key=${f.name} className=${`max-w-[220px] truncate px-4 py-3 ${formatOf(f, entity.name) === "currency" ? "tabular-nums" : ""}`}>
               ${f.references
-                ? html`<span className="text-slate-600">${rowLabel((options[f.references] || []).find((o) => o.id === row[f.name]), f.references) || display(row[f.name], f, entity.name)}</span>`
+                ? html`<span className="text-slate-600">${rowLabel((options[f.references] || []).find((o) => o.id === row[f.name]), f.references) || (row[f.name] == null ? display(null) : `${title(f.references)} #${row[f.name]}`)}</span>`
                 : display(row[f.name], f, entity.name)}
             </td>`)}
             <td className="whitespace-nowrap px-4 py-2 text-right">
@@ -784,7 +806,7 @@ function gettingStarted() {
     }
   }
   if (CFG.entities.some((e) => e.realtime)) tips.push("Open the app in two tabs: changes in one show up live in the other.");
-  if (SIGNUP_ROLES.length) tips.push(`Create a second account as ${aOrAn(pretty(SIGNUP_ROLES[0]))} to see what they can and cannot do.`);
+  if (SIGNUP_ROLES.length) tips.push(`Sign out and press “${title(SIGNUP_ROLES[0])}” on the sign-in page to see what ${aOrAn(pretty(SIGNUP_ROLES[0]))} can and cannot do.`);
   return tips.slice(0, 5);
 }
 
@@ -875,13 +897,13 @@ function Trend({ points }) {
   </div>`;
 }
 
-/** Rows per day (or per week when the dates span more than two months). */
+/** Rows per day (or per week when the dates span more than three weeks). */
 function overTime(rows, field) {
   const days = rows.filter((r) => r[field.name]).map((r) => rowDay(r, field)).sort();
   if (!days.length) return [];
   const first = new Date(`${days[0]}T00:00:00`);
   const span = (new Date(`${days[days.length - 1]}T00:00:00`) - first) / 86400000;
-  const step = span > 62 ? 7 : 1;
+  const step = span > 21 ? 7 : 1;
   const buckets = new Map();
   for (const d of days) {
     const n = Math.floor((new Date(`${d}T00:00:00`) - first) / 86400000 / step);

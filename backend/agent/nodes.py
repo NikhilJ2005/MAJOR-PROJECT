@@ -156,7 +156,8 @@ def _design(llm: Any, state: AgentState) -> tuple[ProjectSpec, list[str], Usage]
     base = ProjectSpec.model_validate(state["base_spec"]) if state.get("base_spec") else None
     stack = base.stack if base else _opts(state).get("stack")
     if base:
-        user = prompts.EDIT_USER.format(spec=base.model_dump_json(indent=1, exclude={"stack"}), prompt=state["prompt"])
+        short = base.model_copy(update={"entities": [e.model_copy(update={"sample_rows": e.sample_rows[:3]}) for e in base.entities]})
+        user = prompts.EDIT_USER.format(spec=short.model_dump_json(indent=1, exclude={"stack"}), prompt=state["prompt"])
     else:
         user = prompts.SPEC_USER.format(prompt=state["prompt"])
         example = blueprints.example_text(state["prompt"])
@@ -175,6 +176,7 @@ def _design(llm: Any, state: AgentState) -> tuple[ProjectSpec, list[str], Usage]
         raw = spec.model_dump()
         if base:
             raw["project_name"] = base.project_name  # an edit never renames the project
+            _keep_sample_rows(raw, base)
         return _with_stack(ProjectSpec.model_validate(raw), stack), used
 
     spec, usage = design(user)
@@ -185,10 +187,26 @@ def _design(llm: Any, state: AgentState) -> tuple[ProjectSpec, list[str], Usage]
     return spec, missing, usage
 
 
+def _keep_sample_rows(raw: dict[str, Any], base: ProjectSpec) -> None:
+    """An edited design keeps the demo rows it had: the Architect only saw the first few of them. New fields
+    are taken from its rows."""
+    before = {e.name: e for e in base.entities}
+    for e in raw["entities"]:
+        old, new = before.get(e["name"]), e["sample_rows"]
+        if old is None or len(old.sample_rows) <= len(new):
+            continue
+        names = {f["name"] for f in e["fields"]}
+        e["sample_rows"] = [
+            {**({k: v for k, v in new[i % len(new)].items() if k not in row} if new else {}),
+             **{k: v for k, v in row.items() if k in names}}
+            for i, row in enumerate(old.sample_rows)
+        ]
+
+
 def design_changes(old: ProjectSpec, new: ProjectSpec) -> dict[str, list[str]]:
     """Which entities a follow-up edit added, changed or removed (actions count as part of their entity)."""
     def shape(spec: ProjectSpec) -> dict[str, str]:
-        return {e.name: json.dumps([e.model_dump(exclude={"requirement_ids"}), [a.model_dump() for a in spec.actions_for(e)],
+        return {e.name: json.dumps([e.model_dump(exclude={"requirement_ids", "sample_rows"}), [a.model_dump() for a in spec.actions_for(e)],
                                     spec.auth]) for e in spec.entities}
 
     before, after = shape(old), shape(new)
