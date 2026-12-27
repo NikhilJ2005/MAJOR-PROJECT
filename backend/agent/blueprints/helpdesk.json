@@ -1,0 +1,871 @@
+{
+ "id": "helpdesk",
+ "title": "Helpdesk with deadlines",
+ "icon": "🎧",
+ "keywords": [
+  "helpdesk",
+  "support",
+  "ticket",
+  "customer",
+  "agent",
+  "sla",
+  "queue",
+  "service",
+  "desk"
+ ],
+ "summary": "Tickets get an answer deadline by priority, escalate, and are rated by the customer.",
+ "prompt": "A helpdesk: customers open tickets and write messages. An agent takes a ticket, which sets the answer deadline by its priority: 4 hours when urgent, 24 when high, 72 otherwise. An agent handles at most 5 tickets at a time. Answers, escalations to the team lead, resolving, reopening and a customer rating are all recorded. Customers only see their own tickets.",
+ "highlights": [
+  "The answer deadline follows the priority: 4, 24 or 72 hours",
+  "Agents hold at most 5 open tickets",
+  "Customers see only their own tickets and rate the result"
+ ],
+ "spec": {
+  "project_name": "helpdesk",
+  "description": "Every question gets an owner, a deadline and an answer.",
+  "auth": true,
+  "features": [
+   "audit_log",
+   "rate_limit"
+  ],
+  "roles": [
+   {
+    "name": "customer",
+    "description": "asks for help"
+   },
+   {
+    "name": "agent",
+    "self_signup": false,
+    "description": "answers tickets"
+   },
+   {
+    "name": "team_lead",
+    "self_signup": false,
+    "description": "handles escalations"
+   }
+  ],
+  "entities": [
+   {
+    "name": "Ticket",
+    "fields": [
+     {
+      "name": "subject"
+     },
+     {
+      "name": "description",
+      "type": "text"
+     },
+     {
+      "name": "category",
+      "choices": [
+       "billing",
+       "technical",
+       "account",
+       "shipping"
+      ]
+     },
+     {
+      "name": "priority",
+      "choices": [
+       "normal",
+       "high",
+       "urgent"
+      ]
+     },
+     {
+      "name": "assignee_id",
+      "type": "int",
+      "references": "User",
+      "required": false
+     },
+     {
+      "name": "answer_due_at",
+      "type": "datetime",
+      "required": false
+     },
+     {
+      "name": "resolved_at",
+      "type": "datetime",
+      "required": false
+     },
+     {
+      "name": "rating",
+      "type": "int",
+      "required": false,
+      "min": 1,
+      "max": 5
+     },
+     {
+      "name": "status",
+      "choices": [
+       "open",
+       "in_progress",
+       "waiting",
+       "resolved",
+       "closed"
+      ],
+      "transitions": {
+       "open": [
+        "in_progress"
+       ],
+       "in_progress": [
+        "waiting",
+        "resolved"
+       ],
+       "waiting": [
+        "in_progress",
+        "resolved"
+       ],
+       "resolved": [
+        "closed",
+        "in_progress"
+       ]
+      }
+     }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "customer",
+     "agent"
+    ],
+    "realtime": true,
+    "sample_rows": [
+     {
+      "subject": "Charged twice for October",
+      "description": "My card shows two payments of 29.00 on the same day.",
+      "category": "billing",
+      "priority": "high",
+      "assignee_id": 2,
+      "answer_due_at": "2026-10-20T10:00:00",
+      "status": "in_progress"
+     },
+     {
+      "subject": "Cannot log in after the update",
+      "description": "It says “session expired” right after I sign in.",
+      "category": "technical",
+      "priority": "urgent",
+      "assignee_id": 2,
+      "answer_due_at": "2026-10-20T10:00:00",
+      "status": "waiting"
+     },
+     {
+      "subject": "Where is my parcel?",
+      "description": "The tracking page has not changed for six days.",
+      "category": "shipping",
+      "priority": "normal",
+      "status": "open"
+     },
+     {
+      "subject": "Change the e-mail address of my account",
+      "description": "I no longer have access to the old mailbox.",
+      "category": "account",
+      "priority": "normal",
+      "assignee_id": 3,
+      "answer_due_at": "2026-10-20T10:00:00",
+      "resolved_at": "2026-10-21T10:00:00",
+      "rating": 5,
+      "status": "closed"
+     },
+     {
+      "subject": "Export to CSV stops at 1,000 rows",
+      "description": "I need the full list for our auditor by Friday.",
+      "category": "technical",
+      "priority": "high",
+      "assignee_id": 2,
+      "answer_due_at": "2026-10-20T10:00:00",
+      "resolved_at": "2026-10-21T10:00:00",
+      "status": "resolved"
+     },
+     {
+      "subject": "Invoice needs our tax number",
+      "description": "Please add it and send the invoice again.",
+      "category": "billing",
+      "priority": "normal",
+      "assignee_id": 3,
+      "answer_due_at": "2026-10-20T10:00:00",
+      "resolved_at": "2026-10-21T10:00:00",
+      "rating": 4,
+      "status": "closed"
+     },
+     {
+      "subject": "App crashes when I add a photo",
+      "description": "Android 15, happens every time.",
+      "category": "technical",
+      "priority": "urgent",
+      "status": "open"
+     },
+     {
+      "subject": "Refund for a cancelled order",
+      "description": "The order was cancelled on Monday.",
+      "category": "billing",
+      "priority": "high",
+      "assignee_id": 3,
+      "answer_due_at": "2026-10-20T10:00:00",
+      "resolved_at": "2026-10-21T10:00:00",
+      "rating": 5,
+      "status": "closed"
+     },
+     {
+      "subject": "Wrong size delivered",
+      "description": "I ordered M and got XL.",
+      "category": "shipping",
+      "priority": "normal",
+      "assignee_id": 2,
+      "answer_due_at": "2026-10-20T10:00:00",
+      "resolved_at": "2026-10-21T10:00:00",
+      "rating": 4,
+      "status": "closed"
+     },
+     {
+      "subject": "Two-factor code never arrives",
+      "description": "I have tried three times today.",
+      "category": "account",
+      "priority": "urgent",
+      "assignee_id": 3,
+      "answer_due_at": "2026-10-20T10:00:00",
+      "status": "in_progress"
+     },
+     {
+      "subject": "How do I invite a colleague?",
+      "description": "I cannot find it in the settings.",
+      "category": "account",
+      "priority": "normal",
+      "assignee_id": 2,
+      "answer_due_at": "2026-10-20T10:00:00",
+      "resolved_at": "2026-10-21T10:00:00",
+      "rating": 5,
+      "status": "closed"
+     },
+     {
+      "subject": "Dark mode is hard to read",
+      "description": "Grey text on black in the reports.",
+      "category": "technical",
+      "priority": "normal",
+      "assignee_id": 3,
+      "answer_due_at": "2026-10-20T10:00:00",
+      "status": "waiting"
+     },
+     {
+      "subject": "Delivery to the wrong address",
+      "description": "The parcel went to my old flat.",
+      "category": "shipping",
+      "priority": "high",
+      "assignee_id": 2,
+      "answer_due_at": "2026-10-20T10:00:00",
+      "resolved_at": "2026-10-21T10:00:00",
+      "status": "resolved"
+     },
+     {
+      "subject": "Yearly plan instead of monthly?",
+      "description": "What would I pay for 12 users?",
+      "category": "billing",
+      "priority": "normal",
+      "assignee_id": 3,
+      "answer_due_at": "2026-10-20T10:00:00",
+      "resolved_at": "2026-10-21T10:00:00",
+      "rating": 5,
+      "status": "closed"
+     },
+     {
+      "subject": "API returns 500 for large uploads",
+      "description": "Anything over 20 MB fails.",
+      "category": "technical",
+      "priority": "high",
+      "status": "open"
+     },
+     {
+      "subject": "Delete my account",
+      "description": "Please confirm when it is done.",
+      "category": "account",
+      "priority": "normal",
+      "assignee_id": 2,
+      "answer_due_at": "2026-10-20T10:00:00",
+      "resolved_at": "2026-10-21T10:00:00",
+      "rating": 5,
+      "status": "closed"
+     }
+    ]
+   },
+   {
+    "name": "Message",
+    "fields": [
+     {
+      "name": "ticket_id",
+      "type": "int",
+      "references": "Ticket"
+     },
+     {
+      "name": "author_id",
+      "type": "int",
+      "references": "User"
+     },
+     {
+      "name": "body",
+      "type": "text"
+     }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "agent"
+    ],
+    "sample_rows": [
+     {
+      "ticket_id": 1,
+      "author_id": 2,
+      "body": "Sorry about that. I can see both payments and have asked finance to refund one."
+     },
+     {
+      "ticket_id": 1,
+      "author_id": 1,
+      "body": "Thank you! How long does that take?"
+     },
+     {
+      "ticket_id": 2,
+      "author_id": 2,
+      "body": "Which browser do you use? Please try a private window once."
+     },
+     {
+      "ticket_id": 4,
+      "author_id": 3,
+      "body": "Done: please log in with the new address."
+     },
+     {
+      "ticket_id": 5,
+      "author_id": 2,
+      "body": "Fixed. The export now contains every row."
+     },
+     {
+      "ticket_id": 8,
+      "author_id": 3,
+      "body": "The refund is on its way, 3 to 5 working days."
+     },
+     {
+      "ticket_id": 10,
+      "author_id": 3,
+      "body": "We are checking with the SMS provider."
+     },
+     {
+      "ticket_id": 12,
+      "author_id": 3,
+      "body": "Could you send a screenshot of the report?"
+     },
+     {
+      "ticket_id": 13,
+      "author_id": 2,
+      "body": "The courier collects it tomorrow and delivers it to the right address."
+     }
+    ]
+   },
+   {
+    "name": "Escalation",
+    "fields": [
+     {
+      "name": "ticket_id",
+      "type": "int",
+      "references": "Ticket"
+     },
+     {
+      "name": "reason",
+      "type": "text"
+     },
+     {
+      "name": "status",
+      "choices": [
+       "open",
+       "handled"
+      ],
+      "transitions": {
+       "open": [
+        "handled"
+       ]
+      }
+     }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "team_lead"
+    ],
+    "sample_rows": [
+     {
+      "ticket_id": 10,
+      "reason": "Customer is locked out and leaves on a trip tonight.",
+      "status": "open"
+     },
+     {
+      "ticket_id": 2,
+      "reason": "Third login problem this week.",
+      "status": "handled"
+     }
+    ]
+   },
+   {
+    "name": "Article",
+    "fields": [
+     {
+      "name": "title"
+     },
+     {
+      "name": "category",
+      "choices": [
+       "billing",
+       "technical",
+       "account",
+       "shipping"
+      ]
+     },
+     {
+      "name": "body",
+      "type": "text"
+     },
+     {
+      "name": "helpful_votes",
+      "type": "int",
+      "min": 0
+     }
+    ],
+    "write_roles": [
+     "agent",
+     "team_lead"
+    ],
+    "sample_rows": [
+     {
+      "title": "Why do I see two payments?",
+      "category": "billing",
+      "body": "The first one is often only a reservation and disappears within 5 days.",
+      "helpful_votes": 42
+     },
+     {
+      "title": "Reset two-factor login",
+      "category": "account",
+      "body": "Open Security, choose “New device” and use one of your backup codes.",
+      "helpful_votes": 67
+     },
+     {
+      "title": "Track a parcel",
+      "category": "shipping",
+      "body": "The link in your confirmation e-mail shows every stop.",
+      "helpful_votes": 31
+     },
+     {
+      "title": "Export your data",
+      "category": "technical",
+      "body": "Reports, Export, CSV. Large exports arrive by e-mail.",
+      "helpful_votes": 18
+     },
+     {
+      "title": "Invite colleagues",
+      "category": "account",
+      "body": "Settings, Team, Invite. They get an e-mail with a link.",
+      "helpful_votes": 25
+     }
+    ]
+   }
+  ],
+  "actions": [
+   {
+    "name": "take",
+    "entity": "Ticket",
+    "path": "/{item_id}/take",
+    "kind": "flow",
+    "description": "Take the ticket and start the clock.",
+    "rules": [
+     "409 if you already have 5 tickets",
+     "Sets the answer deadline: 4 hours if urgent, 24 if high, 72 otherwise"
+    ],
+    "roles": [
+     "agent",
+     "team_lead"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "count",
+      "entity": "Ticket",
+      "where": {
+       "assignee_id": "=user.id",
+       "status": [
+        "in_progress",
+        "waiting"
+       ]
+      },
+      "op": "<",
+      "value": 5,
+      "error": "you already have 5 tickets: finish one first"
+     },
+     {
+      "do": "check",
+      "on": "",
+      "field": "status",
+      "op": "==",
+      "value": "open",
+      "error": "someone has this ticket already"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "in_progress"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "assignee_id",
+      "value": "=user.id"
+     },
+     {
+      "do": "if",
+      "on": "",
+      "field": "priority",
+      "op": "==",
+      "value": "urgent",
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "answer_due_at",
+        "value": "=now+4"
+       }
+      ],
+      "otherwise": [
+       {
+        "do": "if",
+        "on": "",
+        "field": "priority",
+        "op": "==",
+        "value": "high",
+        "steps": [
+         {
+          "do": "set",
+          "on": "",
+          "field": "answer_due_at",
+          "value": "=now+24"
+         }
+        ],
+        "otherwise": [
+         {
+          "do": "set",
+          "on": "",
+          "field": "answer_due_at",
+          "value": "=now+72"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "available_when": {
+     "status": [
+      "open"
+     ]
+    }
+   },
+   {
+    "name": "answer",
+    "entity": "Ticket",
+    "path": "/{item_id}/answer",
+    "kind": "flow",
+    "description": "Reply to the customer and wait for them.",
+    "rules": [
+     "409 unless you are working on it"
+    ],
+    "roles": [
+     "agent",
+     "team_lead"
+    ],
+    "inputs": [
+     {
+      "name": "body",
+      "type": "text"
+     }
+    ],
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "status",
+      "op": "==",
+      "value": "in_progress",
+      "error": "take the ticket first"
+     },
+     {
+      "do": "create",
+      "entity": "Message",
+      "values": {
+       "ticket_id": "=id",
+       "author_id": "=user.id",
+       "body": "=input.body",
+       "owner_id": "=owner_id"
+      }
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "waiting"
+     }
+    ],
+    "available_when": {
+     "status": [
+      "in_progress"
+     ]
+    }
+   },
+   {
+    "name": "write_message",
+    "entity": "Ticket",
+    "path": "/{item_id}/write-message",
+    "kind": "flow",
+    "description": "Add something to your ticket.",
+    "rules": [
+     "A waiting ticket goes back to the agent"
+    ],
+    "roles": [
+     "customer"
+    ],
+    "inputs": [
+     {
+      "name": "body",
+      "type": "text"
+     }
+    ],
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "status",
+      "op": "!=",
+      "value": "closed",
+      "error": "this ticket is closed: open a new one"
+     },
+     {
+      "do": "create",
+      "entity": "Message",
+      "values": {
+       "ticket_id": "=id",
+       "author_id": "=user.id",
+       "body": "=input.body",
+       "owner_id": "=owner_id"
+      }
+     },
+     {
+      "do": "if",
+      "on": "",
+      "field": "status",
+      "op": "==",
+      "value": "waiting",
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "in_progress"
+       }
+      ],
+      "otherwise": []
+     }
+    ],
+    "available_when": {
+     "status": [
+      "open",
+      "in_progress",
+      "waiting",
+      "resolved"
+     ]
+    }
+   },
+   {
+    "name": "resolve",
+    "entity": "Ticket",
+    "path": "/{item_id}/resolve",
+    "kind": "flow",
+    "description": "The problem is solved.",
+    "rules": [],
+    "roles": [
+     "agent",
+     "team_lead"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "resolved"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "resolved_at",
+      "value": "=now"
+     }
+    ]
+   },
+   {
+    "name": "escalate",
+    "entity": "Ticket",
+    "path": "/{item_id}/escalate",
+    "kind": "flow",
+    "description": "Ask the team lead for help.",
+    "rules": [
+     "Makes the ticket urgent and answers due in 4 hours"
+    ],
+    "roles": [
+     "agent"
+    ],
+    "inputs": [
+     {
+      "name": "reason",
+      "type": "text"
+     }
+    ],
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "status",
+      "op": "in",
+      "value": [
+       "in_progress",
+       "waiting"
+      ],
+      "error": "only a ticket that is being worked on can be escalated"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "priority",
+      "value": "urgent"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "answer_due_at",
+      "value": "=now+4"
+     },
+     {
+      "do": "create",
+      "entity": "Escalation",
+      "values": {
+       "ticket_id": "=id",
+       "reason": "=input.reason",
+       "owner_id": "=owner_id"
+      }
+     }
+    ],
+    "available_when": {
+     "status": [
+      "in_progress",
+      "waiting"
+     ]
+    }
+   },
+   {
+    "name": "close",
+    "entity": "Ticket",
+    "path": "/{item_id}/close",
+    "kind": "flow",
+    "description": "Confirm that it is solved, and rate the help.",
+    "rules": [
+     "409 unless it is resolved"
+    ],
+    "roles": [
+     "customer"
+    ],
+    "inputs": [
+     {
+      "name": "rating",
+      "type": "int",
+      "min": 1,
+      "max": 5
+     }
+    ],
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "closed"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "rating",
+      "value": "=input.rating"
+     }
+    ]
+   },
+   {
+    "name": "reopen",
+    "entity": "Ticket",
+    "path": "/{item_id}/reopen",
+    "kind": "flow",
+    "description": "It is not solved after all.",
+    "rules": [],
+    "roles": [
+     "customer"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "status",
+      "op": "==",
+      "value": "resolved",
+      "error": "only a resolved ticket can be reopened"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "in_progress"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "resolved_at",
+      "value": null
+     }
+    ],
+    "available_when": {
+     "status": [
+      "resolved"
+     ]
+    }
+   },
+   {
+    "name": "mark_handled",
+    "entity": "Escalation",
+    "path": "/{item_id}/mark-handled",
+    "kind": "transition",
+    "field": "status",
+    "target": "handled",
+    "roles": [
+     "team_lead"
+    ],
+    "description": "Taken care of.",
+    "rules": []
+   },
+   {
+    "name": "mark_helpful",
+    "entity": "Article",
+    "path": "/{item_id}/mark-helpful",
+    "kind": "flow",
+    "description": "This article helped me.",
+    "rules": [],
+    "roles": [],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "adjust",
+      "on": "",
+      "field": "helpful_votes",
+      "op": "+",
+      "value": 1,
+      "error": ""
+     }
+    ]
+   }
+  ]
+ }
+}

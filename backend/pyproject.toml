@@ -40,7 +40,7 @@ build-backend = "setuptools.build_meta"
 include = ["agent*", "app*", "evals*"]
 
 [tool.setuptools.package-data]
-agent = ["templates/**/*", "blueprints/*.json"]
+agent = ["templates/**/*", "blueprints/*.json", "blueprints/tests/*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

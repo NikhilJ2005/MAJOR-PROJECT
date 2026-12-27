@@ -55,7 +55,7 @@ The design (`agent/state.py`) supports:
 - enums with **state machines**, e.g. `draft → running → done | failed`; a forbidden change returns 409
 - foreign keys with **delete rules** (`cascade`, `restrict`, `set_null`) and **indexes**
 - per-entity access: `any_user`, `owner` (private rows: the owner, admins, and staff roles with an action on them), `admin`
-- **custom actions** with business rules, e.g. `POST /orders/{id}/checkout`
+- **custom actions** with business rules, e.g. `POST /orders/{id}/checkout`; a status that belongs to an action cannot be set around it (409)
 - **live updates**: `GET /<table>/stream` (Server-Sent Events) in all three frameworks; the frontend listens to it
 - **roles** (e.g. client, freelancer, dispute_admin) on entities and actions; admins assign staff roles
 - **production features**, each verified template code with its own generated tests in all three frameworks:
@@ -89,11 +89,15 @@ Every generated project contains:
   - Budgets and limits grow with the app.
   - Every model call has a deadline.
   - Builds can be stopped.
-- **Guided prompts and project rules:** six starter apps, a step-by-step prompt builder, and per-project rules that every agent follows.
+- **Eight ready-made products** (`agent/blueprints/`): clinic, escrow marketplace, inventory, library, project tracker, helpdesk, sales CRM and class booking.
+  - Open one to see its architecture before building: how the data connects, the status flows, who sees and does what, and every rule. Then build it as it is, or customise the design first.
+  - Their workflows change several records in one transaction, e.g. approving work moves money from escrow and writes both ledger entries. Each is described as data (`agent/flows.py`) and run by verified code, so nothing in them is written by AI.
+  - Each brings tests of its own business rules, which pass in FastAPI, Flask and Django.
+- **Guided prompts and project rules:** a step-by-step prompt builder, and per-project rules that every agent follows.
 - **Realistic demo data, without AI:** the design's few sample rows grow into an app that looks used (`agent/demodata.py`). There are named people with accounts for every role, dozens of linked records, dates that always sit around today, statuses that agree with those dates, and totals and stock counts that add up.
 - **Made for first-time visitors:**
   - **One-click guests.** `POST /api/auth/guest` creates a private throwaway account and builds a showcase blueprint for it (`GUEST_SHOWCASE_BLUEPRINT`).
-  - **Fast mode for guests.** The quick model does every job, there is no design-review pause, and stuck repairs fall back to verified templates sooner.
+  - **Fast mode for guests.** The quick model does every job, there is no design-review pause (except when a guest customises a ready-made app), and stuck repairs fall back to verified templates sooner.
   - **Guest limits.** `GUEST_RUNS_PER_DAY` builds a day.
   - **Plain-English workspace.** A guided tour, a glossary, Simple and Engineer views, and a "What happened" summary.
   - **How to use the generated app.** A demo-login and "things to try" guide in the platform. Inside the app itself: one-click sign-in for every role and a "Getting started" card. The demo login is shared only in dev and the live preview, through `/health`.

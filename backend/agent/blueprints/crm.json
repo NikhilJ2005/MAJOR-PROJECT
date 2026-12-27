@@ -1,0 +1,891 @@
+{
+ "id": "crm",
+ "title": "Sales CRM",
+ "icon": "📈",
+ "keywords": [
+  "crm",
+  "sales",
+  "deal",
+  "pipeline",
+  "lead",
+  "contact",
+  "company",
+  "customer",
+  "quote"
+ ],
+ "summary": "A deal pipeline that plans the next step, writes quotes and turns wins into contracts.",
+ "prompt": "A sales CRM: companies, contacts and deals that move from lead to qualified, proposal, and won or lost. Sending a quote creates it, updates the deal value and plans a follow-up call in 3 days. Winning a deal accepts the quote and creates the contract; losing it needs a reason. Reps see their own deals and managers see all of them.",
+ "highlights": [
+  "Sending a quote plans the follow-up by itself",
+  "Winning a deal creates the contract",
+  "Reps see their own deals, managers see everything"
+ ],
+ "spec": {
+  "project_name": "sales_crm",
+  "description": "Know what to do next on every deal, and what it is worth.",
+  "auth": true,
+  "features": [
+   "audit_log",
+   "refresh_tokens"
+  ],
+  "roles": [
+   {
+    "name": "sales_rep",
+    "description": "works on deals"
+   },
+   {
+    "name": "sales_manager",
+    "self_signup": false,
+    "description": "leads the team"
+   }
+  ],
+  "entities": [
+   {
+    "name": "Company",
+    "fields": [
+     {
+      "name": "name"
+     },
+     {
+      "name": "industry",
+      "choices": [
+       "software",
+       "retail",
+       "health",
+       "finance",
+       "education"
+      ]
+     },
+     {
+      "name": "city"
+     },
+     {
+      "name": "website",
+      "required": false
+     }
+    ],
+    "sample_rows": [
+     {
+      "name": "Northwind Traders",
+      "industry": "retail",
+      "city": "Seattle",
+      "website": "northwind.example"
+     },
+     {
+      "name": "Lumen Health",
+      "industry": "health",
+      "city": "Boston",
+      "website": "lumen.example"
+     },
+     {
+      "name": "Brightside Schools",
+      "industry": "education",
+      "city": "Austin",
+      "website": "brightside.example"
+     },
+     {
+      "name": "Atlas Finance",
+      "industry": "finance",
+      "city": "London",
+      "website": "atlas.example"
+     },
+     {
+      "name": "Quantum Soft",
+      "industry": "software",
+      "city": "Berlin",
+      "website": "quantum.example"
+     },
+     {
+      "name": "Harbor Foods",
+      "industry": "retail",
+      "city": "Lisbon",
+      "website": "harbor.example"
+     },
+     {
+      "name": "Cedar Clinics",
+      "industry": "health",
+      "city": "Toronto",
+      "website": "cedar.example"
+     },
+     {
+      "name": "Vertex Labs",
+      "industry": "software",
+      "city": "Bengaluru",
+      "website": "vertex.example"
+     }
+    ]
+   },
+   {
+    "name": "Contact",
+    "fields": [
+     {
+      "name": "company_id",
+      "type": "int",
+      "references": "Company"
+     },
+     {
+      "name": "full_name"
+     },
+     {
+      "name": "email",
+      "unique": true
+     },
+     {
+      "name": "job_title"
+     }
+    ],
+    "sample_rows": [
+     {
+      "company_id": 1,
+      "full_name": "Dana Whitfield",
+      "email": "dana@northwind.example",
+      "job_title": "Head of Purchasing"
+     },
+     {
+      "company_id": 2,
+      "full_name": "Omar Farouk",
+      "email": "omar@lumen.example",
+      "job_title": "CTO"
+     },
+     {
+      "company_id": 3,
+      "full_name": "Helen Park",
+      "email": "helen@brightside.example",
+      "job_title": "Principal"
+     },
+     {
+      "company_id": 4,
+      "full_name": "James Carrow",
+      "email": "james@atlas.example",
+      "job_title": "Finance Director"
+     },
+     {
+      "company_id": 5,
+      "full_name": "Ines Vogel",
+      "email": "ines@quantum.example",
+      "job_title": "VP Engineering"
+     },
+     {
+      "company_id": 6,
+      "full_name": "Rui Matos",
+      "email": "rui@harbor.example",
+      "job_title": "Operations Manager"
+     },
+     {
+      "company_id": 7,
+      "full_name": "Claire Dubois",
+      "email": "claire@cedar.example",
+      "job_title": "Practice Manager"
+     },
+     {
+      "company_id": 8,
+      "full_name": "Anil Shetty",
+      "email": "anil@vertex.example",
+      "job_title": "Founder"
+     }
+    ]
+   },
+   {
+    "name": "Deal",
+    "fields": [
+     {
+      "name": "title"
+     },
+     {
+      "name": "company_id",
+      "type": "int",
+      "references": "Company"
+     },
+     {
+      "name": "contact_id",
+      "type": "int",
+      "references": "Contact"
+     },
+     {
+      "name": "value",
+      "type": "decimal",
+      "min": 0
+     },
+     {
+      "name": "expected_close_on",
+      "type": "date"
+     },
+     {
+      "name": "lost_reason",
+      "required": false
+     },
+     {
+      "name": "stage",
+      "choices": [
+       "lead",
+       "qualified",
+       "proposal",
+       "won",
+       "lost"
+      ],
+      "transitions": {
+       "lead": [
+        "qualified",
+        "lost"
+       ],
+       "qualified": [
+        "proposal",
+        "lost"
+       ],
+       "proposal": [
+        "won",
+        "lost"
+       ]
+      }
+     }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "sales_rep",
+     "sales_manager"
+    ],
+    "realtime": true,
+    "sample_rows": [
+     {
+      "title": "Point-of-sale rollout, 40 stores",
+      "company_id": 1,
+      "contact_id": 1,
+      "value": 86000,
+      "expected_close_on": "2026-11-10",
+      "stage": "proposal"
+     },
+     {
+      "title": "Patient portal licence",
+      "company_id": 2,
+      "contact_id": 2,
+      "value": 42000,
+      "expected_close_on": "2026-11-10",
+      "stage": "qualified"
+     },
+     {
+      "title": "Classroom tablets",
+      "company_id": 3,
+      "contact_id": 3,
+      "value": 18500,
+      "expected_close_on": "2026-11-10",
+      "stage": "won"
+     },
+     {
+      "title": "Risk reporting suite",
+      "company_id": 4,
+      "contact_id": 4,
+      "value": 120000,
+      "expected_close_on": "2026-11-10",
+      "stage": "proposal"
+     },
+     {
+      "title": "Developer seats, 60 users",
+      "company_id": 5,
+      "contact_id": 5,
+      "value": 21600,
+      "expected_close_on": "2026-11-10",
+      "stage": "lead"
+     },
+     {
+      "title": "Cold-chain sensors",
+      "company_id": 6,
+      "contact_id": 6,
+      "value": 33000,
+      "expected_close_on": "2026-11-10",
+      "lost_reason": "Chose a cheaper supplier",
+      "stage": "lost"
+     },
+     {
+      "title": "Appointment reminders",
+      "company_id": 7,
+      "contact_id": 7,
+      "value": 9800,
+      "expected_close_on": "2026-11-10",
+      "stage": "won"
+     },
+     {
+      "title": "Support contract, gold",
+      "company_id": 8,
+      "contact_id": 8,
+      "value": 14400,
+      "expected_close_on": "2026-11-10",
+      "stage": "qualified"
+     },
+     {
+      "title": "Warehouse scanners",
+      "company_id": 1,
+      "contact_id": 1,
+      "value": 27500,
+      "expected_close_on": "2026-11-10",
+      "stage": "lead"
+     },
+     {
+      "title": "Data migration",
+      "company_id": 2,
+      "contact_id": 2,
+      "value": 16000,
+      "expected_close_on": "2026-11-10",
+      "stage": "won"
+     },
+     {
+      "title": "Teacher training days",
+      "company_id": 3,
+      "contact_id": 3,
+      "value": 7200,
+      "expected_close_on": "2026-11-10",
+      "lost_reason": "Budget moved to next year",
+      "stage": "lost"
+     },
+     {
+      "title": "Audit trail add-on",
+      "company_id": 4,
+      "contact_id": 4,
+      "value": 24000,
+      "expected_close_on": "2026-11-10",
+      "stage": "qualified"
+     },
+     {
+      "title": "Private cloud set-up",
+      "company_id": 5,
+      "contact_id": 5,
+      "value": 64000,
+      "expected_close_on": "2026-11-10",
+      "stage": "proposal"
+     },
+     {
+      "title": "Loyalty app",
+      "company_id": 6,
+      "contact_id": 6,
+      "value": 38000,
+      "expected_close_on": "2026-11-10",
+      "stage": "lead"
+     }
+    ]
+   },
+   {
+    "name": "Quote",
+    "fields": [
+     {
+      "name": "deal_id",
+      "type": "int",
+      "references": "Deal"
+     },
+     {
+      "name": "amount",
+      "type": "decimal",
+      "min": 1
+     },
+     {
+      "name": "valid_until",
+      "type": "date"
+     },
+     {
+      "name": "status",
+      "choices": [
+       "sent",
+       "accepted",
+       "declined"
+      ],
+      "transitions": {
+       "sent": [
+        "accepted",
+        "declined"
+       ]
+      }
+     }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "sales_manager"
+    ],
+    "sample_rows": [
+     {
+      "deal_id": 1,
+      "amount": 86000,
+      "valid_until": "2026-11-20",
+      "status": "sent"
+     },
+     {
+      "deal_id": 3,
+      "amount": 18500,
+      "valid_until": "2026-10-20",
+      "status": "accepted"
+     },
+     {
+      "deal_id": 4,
+      "amount": 120000,
+      "valid_until": "2026-11-25",
+      "status": "sent"
+     },
+     {
+      "deal_id": 6,
+      "amount": 33000,
+      "valid_until": "2026-10-15",
+      "status": "declined"
+     },
+     {
+      "deal_id": 7,
+      "amount": 9800,
+      "valid_until": "2026-10-12",
+      "status": "accepted"
+     },
+     {
+      "deal_id": 10,
+      "amount": 16000,
+      "valid_until": "2026-10-18",
+      "status": "accepted"
+     },
+     {
+      "deal_id": 13,
+      "amount": 64000,
+      "valid_until": "2026-11-22",
+      "status": "sent"
+     }
+    ]
+   },
+   {
+    "name": "Activity",
+    "fields": [
+     {
+      "name": "deal_id",
+      "type": "int",
+      "references": "Deal"
+     },
+     {
+      "name": "kind",
+      "choices": [
+       "call",
+       "email",
+       "meeting",
+       "demo"
+      ]
+     },
+     {
+      "name": "subject"
+     },
+     {
+      "name": "due_on",
+      "type": "date"
+     },
+     {
+      "name": "status",
+      "choices": [
+       "planned",
+       "done"
+      ],
+      "transitions": {
+       "planned": [
+        "done"
+       ]
+      }
+     }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "sales_rep",
+     "sales_manager"
+    ],
+    "sample_rows": [
+     {
+      "deal_id": 1,
+      "kind": "call",
+      "subject": "Ask about the pilot store",
+      "due_on": "2026-10-28",
+      "status": "planned"
+     },
+     {
+      "deal_id": 2,
+      "kind": "demo",
+      "subject": "Show the portal to the clinic team",
+      "due_on": "2026-10-30",
+      "status": "planned"
+     },
+     {
+      "deal_id": 4,
+      "kind": "meeting",
+      "subject": "Walk through the risk report",
+      "due_on": "2026-10-29",
+      "status": "planned"
+     },
+     {
+      "deal_id": 5,
+      "kind": "email",
+      "subject": "Send the price list",
+      "due_on": "2026-10-20",
+      "status": "done"
+     },
+     {
+      "deal_id": 8,
+      "kind": "call",
+      "subject": "Which support hours do they need?",
+      "due_on": "2026-10-27",
+      "status": "planned"
+     },
+     {
+      "deal_id": 9,
+      "kind": "meeting",
+      "subject": "Visit the warehouse",
+      "due_on": "2026-10-31",
+      "status": "planned"
+     },
+     {
+      "deal_id": 13,
+      "kind": "call",
+      "subject": "Follow up on the quote",
+      "due_on": "2026-10-26",
+      "status": "planned"
+     },
+     {
+      "deal_id": 3,
+      "kind": "meeting",
+      "subject": "Hand-over",
+      "due_on": "2026-10-15",
+      "status": "done"
+     },
+     {
+      "deal_id": 12,
+      "kind": "email",
+      "subject": "Send the audit checklist",
+      "due_on": "2026-10-22",
+      "status": "done"
+     }
+    ]
+   },
+   {
+    "name": "Contract",
+    "fields": [
+     {
+      "name": "deal_id",
+      "type": "int",
+      "references": "Deal"
+     },
+     {
+      "name": "company_id",
+      "type": "int",
+      "references": "Company"
+     },
+     {
+      "name": "amount",
+      "type": "decimal",
+      "min": 0
+     },
+     {
+      "name": "starts_on",
+      "type": "date"
+     },
+     {
+      "name": "ends_on",
+      "type": "date"
+     }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "sales_manager"
+    ],
+    "sample_rows": [
+     {
+      "deal_id": 3,
+      "company_id": 3,
+      "amount": 18500,
+      "starts_on": "2026-10-20",
+      "ends_on": "2027-10-20"
+     },
+     {
+      "deal_id": 7,
+      "company_id": 7,
+      "amount": 9800,
+      "starts_on": "2026-10-12",
+      "ends_on": "2027-10-12"
+     },
+     {
+      "deal_id": 10,
+      "company_id": 2,
+      "amount": 16000,
+      "starts_on": "2026-10-18",
+      "ends_on": "2027-10-18"
+     }
+    ]
+   }
+  ],
+  "actions": [
+   {
+    "name": "qualify",
+    "entity": "Deal",
+    "path": "/{item_id}/qualify",
+    "kind": "flow",
+    "description": "They have the need, the money and the authority.",
+    "rules": [
+     "409 if the deal has no value yet"
+    ],
+    "roles": [
+     "sales_rep",
+     "sales_manager"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "value",
+      "op": ">",
+      "value": 0,
+      "error": "enter the deal’s value first"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "stage",
+      "value": "qualified"
+     }
+    ]
+   },
+   {
+    "name": "send_quote",
+    "entity": "Deal",
+    "path": "/{item_id}/send-quote",
+    "kind": "flow",
+    "description": "Send an offer, valid for 30 days.",
+    "rules": [
+     "Updates the deal value and plans a follow-up call in 3 days"
+    ],
+    "roles": [
+     "sales_rep",
+     "sales_manager"
+    ],
+    "inputs": [
+     {
+      "name": "amount",
+      "type": "decimal",
+      "min": 1
+     }
+    ],
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "stage",
+      "value": "proposal"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "value",
+      "value": "=input.amount"
+     },
+     {
+      "do": "create",
+      "entity": "Quote",
+      "values": {
+       "deal_id": "=id",
+       "amount": "=input.amount",
+       "valid_until": "=today+30",
+       "owner_id": "=owner_id"
+      }
+     },
+     {
+      "do": "create",
+      "entity": "Activity",
+      "values": {
+       "deal_id": "=id",
+       "kind": "call",
+       "subject": "Follow up on the quote",
+       "due_on": "=today+3",
+       "owner_id": "=owner_id"
+      }
+     }
+    ]
+   },
+   {
+    "name": "win",
+    "entity": "Deal",
+    "path": "/{item_id}/win",
+    "kind": "flow",
+    "description": "They said yes.",
+    "rules": [
+     "409 without a quote that is still open",
+     "Accepts the quote and creates a one-year contract"
+    ],
+    "roles": [
+     "sales_rep",
+     "sales_manager"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "count",
+      "entity": "Quote",
+      "where": {
+       "deal_id": "=id",
+       "status": "sent"
+      },
+      "op": ">=",
+      "value": 1,
+      "error": "send a quote first"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "stage",
+      "value": "won"
+     },
+     {
+      "do": "each",
+      "entity": "Quote",
+      "where": {
+       "deal_id": "=this.id",
+       "status": "sent"
+      },
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "accepted"
+       }
+      ],
+      "limit": 0
+     },
+     {
+      "do": "create",
+      "entity": "Contract",
+      "values": {
+       "deal_id": "=id",
+       "company_id": "=company_id",
+       "amount": "=value",
+       "starts_on": "=today",
+       "ends_on": "=today+365",
+       "owner_id": "=owner_id"
+      }
+     }
+    ]
+   },
+   {
+    "name": "lose",
+    "entity": "Deal",
+    "path": "/{item_id}/lose",
+    "kind": "flow",
+    "description": "They said no.",
+    "rules": [
+     "Declines the open quote"
+    ],
+    "roles": [
+     "sales_rep",
+     "sales_manager"
+    ],
+    "inputs": [
+     {
+      "name": "reason"
+     }
+    ],
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "stage",
+      "value": "lost"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "lost_reason",
+      "value": "=input.reason"
+     },
+     {
+      "do": "each",
+      "entity": "Quote",
+      "where": {
+       "deal_id": "=this.id",
+       "status": "sent"
+      },
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "declined"
+       }
+      ],
+      "limit": 0
+     }
+    ]
+   },
+   {
+    "name": "plan_activity",
+    "entity": "Deal",
+    "path": "/{item_id}/plan-activity",
+    "kind": "flow",
+    "description": "Plan the next step.",
+    "rules": [
+     "409 if the deal is closed"
+    ],
+    "roles": [
+     "sales_rep",
+     "sales_manager"
+    ],
+    "inputs": [
+     {
+      "name": "kind",
+      "choices": [
+       "call",
+       "email",
+       "meeting",
+       "demo"
+      ]
+     },
+     {
+      "name": "subject"
+     },
+     {
+      "name": "due_on",
+      "type": "date"
+     }
+    ],
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "stage",
+      "op": "not_in",
+      "value": [
+       "won",
+       "lost"
+      ],
+      "error": "this deal is closed"
+     },
+     {
+      "do": "create",
+      "entity": "Activity",
+      "values": {
+       "deal_id": "=id",
+       "kind": "=input.kind",
+       "subject": "=input.subject",
+       "due_on": "=input.due_on",
+       "owner_id": "=owner_id"
+      }
+     }
+    ],
+    "available_when": {
+     "stage": [
+      "lead",
+      "qualified",
+      "proposal"
+     ]
+    }
+   },
+   {
+    "name": "finish",
+    "entity": "Activity",
+    "path": "/{item_id}/finish",
+    "kind": "transition",
+    "field": "status",
+    "target": "done",
+    "roles": [
+     "sales_rep",
+     "sales_manager"
+    ],
+    "description": "Done.",
+    "rules": []
+   }
+  ]
+ }
+}

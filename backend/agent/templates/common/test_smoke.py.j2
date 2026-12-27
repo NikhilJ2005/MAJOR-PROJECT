@@ -53,7 +53,7 @@ def _resolve(payload: dict) -> dict:
 
 def _writer(entity, user_headers, admin_headers) -> dict:
     """Who may create rows of this entity (admins may do everything, whatever roles it needs)."""
-    return admin_headers if entity["access"] == "admin" or entity["roles"] else user_headers
+    return admin_headers if entity["by_admin"] else user_headers
 
 
 def test_errors_are_problem_details(client, user_headers, admin_headers):
@@ -113,7 +113,8 @@ def test_crud(client, entity, user_headers, other_headers, admin_headers):
     if entity["access"] == "owner":
         assert client.get(f"{base}/{item['id']}", headers=other_headers).status_code == 404
         assert all(row["id"] != item["id"] for row in client.get(f"{base}/", headers=other_headers).json())
-        assert client.delete(f"{base}/{item['id']}", headers=other_headers).status_code == 404
+        # 403 when the table needs a role the other user does not have, else the row looks like it does not exist
+        assert client.delete(f"{base}/{item['id']}", headers=other_headers).status_code in (403, 404)
         assert client.get(f"{base}/{item['id']}", headers=admin_headers).status_code == 200  # admins see all rows
         assert any(row["id"] == item["id"] for row in client.get(f"{base}/", params={"limit": 100}, headers=admin_headers).json())
 
@@ -121,8 +122,12 @@ def test_crud(client, entity, user_headers, other_headers, admin_headers):
         t = entity["transition"]
         r = client.patch(f"{base}/{item['id']}", json={t["field"]: t["forbidden"]}, headers=headers)
         assert r.status_code == 409, r.text
-        r = client.patch(f"{base}/{item['id']}", json={t["field"]: t["allowed"]}, headers=headers)
-        assert r.status_code == 200, r.text
+        if t["by_action"]:  # an action does this, because it also changes other rows or needs a role
+            r = client.patch(f"{base}/{item['id']}", json={t["field"]: t["by_action"]}, headers=headers)
+            assert r.status_code == 409 and "POST" in r.text, r.text
+        if t["allowed"]:
+            r = client.patch(f"{base}/{item['id']}", json={t["field"]: t["allowed"]}, headers=headers)
+            assert r.status_code == 200, r.text
 
     if entity["realtime"]:  # the change was published as a live event
         stream_params = {"replay": 1, **({"token": headers["Authorization"][7:]} if headers else {})}

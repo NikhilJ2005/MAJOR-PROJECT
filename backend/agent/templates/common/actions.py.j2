@@ -6,6 +6,7 @@ here first, so they always get exactly the declared keys with the right types.
 """
 
 import datetime as dt
+import re  # noqa: F401
 from decimal import Decimal, InvalidOperation
 
 {% if stack.name != "django" %}
@@ -163,6 +164,276 @@ def {{ e.module }}_{{ a.name }}({% if stack.name != "django" %}db: "Session", {%
     obj.{{ f.name }} = source - amount
     obj.{{ t.name }} = dest + amount
 {% endif %}
+{% if a.kind == "flow" %}
+    return _run_flow({% if stack.name != "django" %}db{% else %}None{% endif %}, "{{ e.name }}.{{ a.name }}", obj, payload, user)
+{% else %}
     return _save({% if stack.name != "django" %}db{% else %}None{% endif %}, obj, "{{ e.table }}", {{ e.realtime }})
+{% endif %}
 {% endfor %}
 {% endfor %}
+{% if spec.actions | selectattr("kind", "equalto", "flow") | list %}
+
+
+# ---------------------------------------------------------------------------- flows
+# Actions that change several rows together. The steps come from the design (agent/flows.py explains them)
+# and run in one transaction: when one is refused, nothing has happened.
+
+FLOWS: dict[str, list[dict]] = {{ flows_literal }}
+
+# table facts the steps need: number limits, statuses, private rows, live updates
+TABLES: dict[str, dict] = {{ flow_tables_literal }}
+
+
+def _model(name: str):
+    from app import models
+
+    return getattr(models, name)
+
+
+def _same_kind(a, b):
+    """Two values that can be compared: numbers as Decimal, moments with a time zone, dates as dates."""
+    def one(v):
+        if isinstance(v, bool) or v is None:
+            return v
+        if isinstance(v, (int, float, Decimal)):
+            return Decimal(str(v))
+        if isinstance(v, dt.datetime) and v.tzinfo is None:
+            return v.replace(tzinfo=dt.timezone.utc)
+        return v
+
+    a, b = one(a), one(b)
+    if isinstance(a, dt.datetime) and isinstance(b, dt.date) and not isinstance(b, dt.datetime):
+        a = a.date()
+    if isinstance(b, dt.datetime) and isinstance(a, dt.date) and not isinstance(a, dt.datetime):
+        b = b.date()
+    return a, b
+
+
+def _holds(left, op: str, right) -> bool:
+    if op in ("in", "not_in"):
+        return (left in right) == (op == "in")
+    a, b = _same_kind(left, right)
+    if op == "==":
+        return a == b
+    if op == "!=":
+        return a != b
+    if a is None or b is None:
+        return False
+    return {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[op]
+
+
+class _Flow:
+    def __init__(self, db, entity: str, obj, payload: dict, user) -> None:
+        self.db, self.payload, self.user, self.this = db, payload, user, (entity, obj)
+        self.new: tuple | None = None
+        self.rows = {(entity, obj.id): obj}  # every row once, so that a second step sees the first one's change
+        self.changed: dict[tuple, str] = {}
+
+    # -- rows
+    def row(self, entity: str, row_id, picked: bool = False) -> tuple:
+        obj = self.rows.get((entity, row_id))
+        if obj is None and row_id is not None:
+{% if stack.name == "django" %}
+            obj = _model(entity).objects.select_for_update().filter(id=row_id).first()
+{% else %}
+            obj = self.db.get(_model(entity), row_id, with_for_update=True)
+{% endif %}
+        if obj is None or picked and not self.may_see(entity, obj):
+            raise ApiError(409, f"{TABLES[entity]['label']} not found")
+        self.rows[(entity, row_id)] = obj
+        return entity, obj
+
+    def may_see(self, entity: str, obj) -> bool:
+{% if spec.auth %}
+        from app.security import sees_row
+
+        return not TABLES[entity]["owned"] or sees_row(self.user, obj.owner_id, tuple(TABLES[entity]["staff"]))
+{% else %}
+        return True
+{% endif %}
+
+    def at(self, path: str, base: tuple) -> tuple:
+        parts = path.split(".") if path else []
+        here = base
+        if parts and parts[0] in ("input", "new", "this"):
+            head = parts.pop(0)
+            if head == "input":
+                name = parts.pop(0)
+                here = self.row(TABLES[self.this[0]]["inputs"][name], self.payload.get(name), picked=True)
+            else:
+                here = self.new if head == "new" else self.this
+        for part in parts:
+            here = self.row(TABLES[here[0]]["fields"][part]["references"], getattr(here[1], part))
+        return here
+
+    # -- values
+    def value(self, v, base: tuple):
+        if isinstance(v, str) and v.startswith("="):
+            parts = re.match(r"^=([\w.]+)(?:([*+-])([\w.]+))?$", v)
+            left = self.operand(parts[1], base)
+            if not parts[2]:
+                return left
+            right = self.operand(parts[3], base)
+            if isinstance(left, (dt.date, dt.datetime)):  # days for a date, hours for a moment
+                gap = dt.timedelta(hours=float(right)) if isinstance(left, dt.datetime) else dt.timedelta(days=int(right))
+                return left - gap if parts[2] == "-" else left + gap
+            a, b = Decimal(str(left or 0)), Decimal(str(right or 0))
+            return a * b if parts[2] == "*" else a + b if parts[2] == "+" else a - b
+        return v
+
+    def operand(self, text: str, base: tuple):
+        if re.fullmatch(r"\d+(\.\d+)?", text):
+            return Decimal(text)
+        if text == "today":
+            return dt.datetime.now(dt.timezone.utc).date()
+        if text == "now":
+            return dt.datetime.now(dt.timezone.utc)
+        if text == "user.id":
+            return self.user.id if self.user else None
+        if text.startswith("input.") and text.count(".") == 1:
+            return self.payload.get(text[6:])
+        path, _, name = text.rpartition(".")
+        return getattr(self.at(path, base)[1], name)
+
+    def typed(self, entity: str, name: str, value):
+        """A value as the column wants it."""
+        kind = TABLES[entity]["fields"].get(name, {}).get("type")
+        if value is None or kind is None:
+            return value
+        if kind == "int":
+            return int(value)
+        if kind == "float":
+            return float(value)
+        if kind == "decimal":
+            return Decimal(str(value))
+        if kind == "date" and isinstance(value, dt.datetime):
+            return value.date()
+        return value
+
+    # -- writing
+    def write(self, here: tuple, name: str, value) -> None:
+        setattr(here[1], name, self.typed(here[0], name, value))
+        self.changed.setdefault((here[0], here[1].id), "updated")
+
+    def flush(self) -> None:
+{% if stack.name == "django" %}
+        for (entity, row_id) in self.changed:
+            self.rows[(entity, row_id)].save()
+{% else %}
+        self.db.flush()
+{% endif %}
+
+    def find(self, entity: str, where: dict, base: tuple, limit: int = 0) -> list:
+        self.flush()
+        wanted = {name: self.value(v, base) for name, v in where.items()}
+        model = _model(entity)
+{% if stack.name == "django" %}
+        rows = model.objects.select_for_update().order_by("id")
+        for name, v in wanted.items():
+            rows = rows.filter(**{f"{name}__in": v}) if isinstance(v, list) else rows.filter(**{f"{name}__isnull": True} if v is None else {name: v})
+        found = list(rows[:limit] if limit else rows)
+{% else %}
+        from sqlalchemy import select
+
+        stmt = select(model).order_by(model.id)
+        for name, v in wanted.items():
+            column = getattr(model, name)
+            stmt = stmt.where(column.in_(v) if isinstance(v, list) else column.is_(None) if v is None else column == v)
+        found = list(self.db.scalars(stmt.limit(limit) if limit else stmt))
+{% endif %}
+        return [self.rows.setdefault((entity, obj.id), obj) for obj in found]
+
+    # -- steps
+    def run(self, steps: list[dict], base: tuple) -> None:
+        for s in steps:
+            getattr(self, "do_" + s["do"])(s, base)
+
+    def do_check(self, s: dict, base: tuple) -> None:
+        if not _holds(getattr(self.at(s["on"], base)[1], s["field"]), s["op"], self.value(s["value"], base)):
+            raise ApiError(409, s["error"])
+
+    def do_if(self, s: dict, base: tuple) -> None:
+        fits = _holds(getattr(self.at(s["on"], base)[1], s["field"]), s["op"], self.value(s["value"], base))
+        self.run(s["steps"] if fits else s["otherwise"], base)
+
+    def do_own(self, s: dict, base: tuple) -> None:
+        """Only the owner of one of those rows (or an admin) may do this."""
+        if not self.user.is_admin and all(self.at(path, base)[1].owner_id != self.user.id for path in s["on"].split("|")):
+            raise ApiError(403, s["error"])
+
+    def do_count(self, s: dict, base: tuple) -> None:
+        if not _holds(len(self.find(s["entity"], s["where"], base)), s["op"], self.value(s["value"], base)):
+            raise ApiError(409, s["error"])
+
+    def do_set(self, s: dict, base: tuple) -> None:
+        here, value = self.at(s["on"], base), self.value(s["value"], base)
+        rules = TABLES[here[0]]["fields"].get(s["field"], {}).get("transitions")
+        if rules:
+            if getattr(here[1], s["field"]) == value:
+                raise ApiError(409, f"{TABLES[here[0]]['label']} is already {str(value).replace('_', ' ')}")
+            check_transition(s["field"], getattr(here[1], s["field"]), value, rules)
+        self.write(here, s["field"], value)
+
+    def do_adjust(self, s: dict, base: tuple) -> None:
+        here, amount = self.at(s["on"], base), Decimal(str(self.value(s["value"], base) or 0))
+        now = Decimal(str(getattr(here[1], s["field"]) or 0))
+        new = now - amount if s["op"] == "-" else now + amount
+        field, what = TABLES[here[0]]["fields"][s["field"]], s["field"].replace("_", " ")
+        if s["op"] == "-" and new < Decimal(str(field["min"] or 0)):
+            raise ApiError(409, s["error"] or f"not enough {what}: {_plain(now):g} left")
+        if field["max"] is not None and new > Decimal(str(field["max"])):
+            raise ApiError(409, s["error"] or f"{what} cannot go above {field['max']:g}")
+        self.write(here, s["field"], new)
+
+    def do_create(self, s: dict, base: tuple) -> None:
+        table = TABLES[s["entity"]]
+        values = {name: self.typed(s["entity"], name, self.value(v, base)) for name, v in s["values"].items()}
+        for name, field in table["fields"].items():
+            if field["transitions"] and name not in values:
+                values[name] = field["first"]
+        if table["owned"] and "owner_id" not in values:
+            values["owner_id"] = self.user.id
+        self.flush()
+        obj = _model(s["entity"])(**values)
+{% if stack.name == "django" %}
+        obj.save()
+{% else %}
+        self.db.add(obj)
+        self.db.flush()
+{% endif %}
+        self.new = (s["entity"], obj)
+        self.rows[(s["entity"], obj.id)] = obj
+        self.changed[(s["entity"], obj.id)] = "created"
+
+    def do_each(self, s: dict, base: tuple) -> None:
+        for obj in self.find(s["entity"], s["where"], base, s["limit"]):
+            self.run(s["steps"], (s["entity"], obj))
+
+
+def _run_flow(db, name: str, obj, payload: dict, user) -> dict:
+    entity = name.split(".")[0]
+    flow = _Flow(db, entity, obj, payload, user)
+{% if stack.name == "django" %}
+    flow.run(FLOWS[name], (entity, obj))
+    flow.flush()
+    for key in flow.changed:
+        flow.rows[key].refresh_from_db()
+{% else %}
+    from sqlalchemy.exc import IntegrityError
+
+    try:
+        flow.run(FLOWS[name], (entity, obj))
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ApiError(409, "conflicts with existing data (duplicate value or unknown reference)") from exc
+    except ApiError:
+        db.rollback()  # nothing of a refused action stays
+        raise
+    db.refresh(obj)
+{% endif %}
+    for (table, row_id), what in flow.changed.items():
+        if TABLES[table]["live"]:
+            events.publish(TABLES[table]["table"], what, row(flow.rows[(table, row_id)]))
+    return row(obj)
+{% endif %}

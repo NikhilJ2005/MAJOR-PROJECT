@@ -25,6 +25,7 @@ from .state import EntitySpec, FieldSpec, ProjectSpec
 ANCHOR = dt.date(2026, 1, 15)
 PEOPLE, STAFF_PEOPLE, RECORDS, MAX_RECORDS = 24, 8, 40, 80
 USERS_PER_ROLE, STAFF_PER_ROLE = 10, 3
+FULL = 6  # how many book a popular class that is still to come
 
 FIRST = (
     "Aarav", "Maya", "Liam", "Zainab", "Noah", "Priya", "Mateo", "Hana", "Oliver", "Amara", "Lucas", "Ananya",
@@ -58,15 +59,16 @@ _END = re.compile(r"due|deadline|expir|(^|_)ends?(_|$)|until|return_by|valid_to|
 _DONE = re.compile(r"return|complet|closed|paid|resolv|deliver|shipped|cancel|checked|check_out|approved|actual|attended|"
                    r"released|settled|responded|answered")
 _PAST_ONLY = re.compile(r"borrow|order|placed|opened|created|issued|submitt|requested|received|logged|posted|reported|sent|"
-                        r"loan|applied|recorded")
+                        r"loan|applied|recorded|made_|bought|moved|spent|happened|joined")
 _OUTCOME = re.compile(r"invoice|payment|prescription|review|rating|feedback|receipt|shipment|result|report|certificate")
-_RARE = re.compile(r"dispute|complaint|refund|fine|incident|penalt")
+_RARE = re.compile(r"dispute|complaint|refund|fine|incident|penalt|transaction|ledger|escalat")
 _LINE = re.compile(r"item|line")
 _TOTAL = re.compile(r"^(grand_|sub_?)?total(_amount|_price|_cost)?$|^amount(_total)?$|^total_.*(price|amount|cost)$")
 _PRICE = re.compile(r"^(unit_|list_|sale_|base_)?(price|fee|rate|cost)$|_(price|fee|rate)$")
 _OWING = re.compile(r"amount_due|balance_due|outstanding|remaining_amount|amount_owed")
 _COUNT_ACTIVE = re.compile(r"on_loan|reserved|active_.*count|open_.*count|in_use")
 _COUNT_ALL = re.compile(r"booked|enrol|taken|registered_count|attendee.*count|bookings_count|_sold")
+_LIMIT = re.compile(r"capacity|max_|seats$|total_copies")
 _OCCUPIED = re.compile(r"on_loan|loaned|occupied|rented|in_use|borrowed|checked_out|assigned|booked")
 _FREE = re.compile(r"available|free|vacant|in_stock|idle")
 
@@ -176,9 +178,9 @@ class _Generator:
         return None
 
     def about_its_parent(self, e: EntitySpec) -> bool:
-        """A comment on an issue or a letter for a job only makes sense where it was written: no copies elsewhere."""
+        """A comment on an issue or a quote for a deal only makes sense where it was written: no copies elsewhere."""
         link = self.parent(e)
-        prose = any(f.type == "text" for f in e.fields)
+        prose = any(f.type == "text" or f.type == "decimal" for f in e.fields)  # words and prices fit one thing only
         return bool(_RARE.search(e.module)) or bool(link and prose and self.kind(self.byname[link.references or ""]) == "catalogue")
 
     # -- users ------------------------------------------------------------------------------------
@@ -245,14 +247,14 @@ class _Generator:
 
     def people(self, e: EntitySpec, given: list[dict], kind: str, rng: random.Random) -> list[_Row]:
         account = next((f for f in e.fields if f.references == "User"), None)
-        linked = self.role_users(e, account.name) if account else []
-        count = len(linked) if account else max(len(given), PEOPLE if kind == "people" else STAFF_PEOPLE)
+        linked = self.role_users(e, account.name if account else "") if account or e.owned and self.users else []
+        count = len(linked) if linked else max(len(given), PEOPLE if kind == "people" else STAFF_PEOPLE)
         machine = state_field(e)
         rows = []
         for i in range(count):
             row = _Row(given[i % len(given)])
-            if i >= len(given) or account:
-                name = self.users[linked[i] - 1]["name"] if account else _new_name(rng, self.taken)
+            if i >= len(given) or linked:
+                name = self.users[linked[i] - 1]["name"] if linked else _new_name(rng, self.taken)
                 self.rename(row, name, given)
                 for f in e.fields:
                     if f is machine:
@@ -263,6 +265,8 @@ class _Generator:
                         row[f.name] = rng.choice(CITIES)
                     elif re.search(r"phone|mobile", f.name) and row.get(f.name):
                         row[f.name] = str(row[f.name])[:-4] + f"{rng.randint(0, 9999):04d}"
+            if linked:  # the profile of one person with an account
+                row.owner = linked[i]
             if account:
                 row[account.name] = linked[i]
             for f in e.fields:
@@ -333,10 +337,18 @@ class _Generator:
         if outcome or link.unique:
             return fit
         most = 3 if _LINE.search(e.module) or len(fit) > 20 else 5
-        picks = [i for i in fit for _ in range(rng.randint(1, most))]
-        if len(picks) > MAX_RECORDS:  # keep them spread over every parent instead of cutting off the last ones
-            picks = sorted(rng.sample(picks, MAX_RECORDS))
-        return picks
+        target = self.byname[link.references or ""]
+        popular = [i for i in fit if rows[i - 1].day > 0 and rows[i - 1].state == "open"][::4] if self.limit(target) else []
+        full = [i for i in popular for _ in range(FULL)]  # some coming classes sell out
+        picks = [i for i in fit if i not in popular for _ in range(rng.randint(1, most))]
+        if len(picks) > MAX_RECORDS - len(full):  # keep them spread over every parent instead of cutting off the last ones
+            picks = rng.sample(picks, MAX_RECORDS - len(full))
+        return sorted(picks + full)
+
+    @staticmethod
+    def limit(e: EntitySpec) -> str | None:
+        """The number that says how many fit in: the capacity of a class."""
+        return next((x.name for x in e.fields if x.type == "int" and _LIMIT.search(x.name)), None)
 
     def place_given(self, e: EntitySpec, rows: list[_Row], rng: random.Random) -> None:
         """Catalogue rows keep their content; their dates are moved to where their status says they belong."""
@@ -460,7 +472,7 @@ class _Generator:
         parent = self.parent(e)
         there: dict[Any, set[int]] = {}  # who already has a row on this parent: nobody books one class twice
         for i, row in enumerate(rows):
-            owner = row.get(links[0].name) if personal else None
+            owner = row.get(links[0].name) if personal else row.owner
             for f in e.foreign_keys if owner is None and e.owned else []:  # belongs to whoever its parent belongs to
                 target = self.rows.get(f.references or "", [])
                 if row.get(f.name) and target:
@@ -504,6 +516,8 @@ class _Generator:
 
     @staticmethod
     def vary_amounts(e: EntitySpec, row: _Row, rng: random.Random) -> None:
+        if any(f.type == "int" and not f.references for f in e.fields):
+            return  # a price that belongs to an amount: 10 credits for 130
         for f in e.fields:
             value = row.get(f.name)
             if f.type in ("decimal", "float") and isinstance(value, (int, float)) and value >= 20:
@@ -591,9 +605,11 @@ class _Generator:
                         state = self.active(child, row)
                         if row.get(link.name) and state != "bad" and (wanted == "any" or state == "open"):
                             counts[row[link.name]] += int(row.get(amount) or 1) if amount else 1
-                    limit = next((x.name for x in e.fields if x.type == "int" and re.search(r"capacity|max_|seats$|total_copies", x.name)), None)
+                    limit = self.limit(e)
                     for i, row in enumerate(self.rows[e.name], 1):
                         row[f.name] = counts[i]
+                        if limit and row.day > 0 and FULL - 2 <= counts[i] < (row.get(limit) or 0):
+                            row[limit] = counts[i]  # a popular one is full, to try what happens then
                         if limit and (row.get(limit) or 0) < counts[i]:
                             row[limit] = counts[i]
                     break

@@ -69,10 +69,11 @@ def test_actions_only_apply_in_the_states_they_make_sense_in():
     invoice = next(e for e in frontend_config(spec)["entities"] if e["name"] == "Invoice")
     when = {a["name"]: a["when"] for a in invoice["actions"]}
     # A transition starts only where "transitions" lets it reach its target; other actions say so themselves.
-    assert when["mark_paid"] == {"field": "status", "states": ["open"]}
     assert when["void"] == {"field": "status", "states": ["open"]}
     assert when["pay"] == {"field": "status", "states": ["open"]}  # available_when in the blueprint
-    assert {a["name"]: a["target"] for a in invoice["actions"]}["mark_paid"] == "paid"
+    visit = {a["name"]: a for e in frontend_config(spec)["entities"] if e["name"] == "Appointment" for a in e["actions"]}
+    assert visit["complete"]["when"] == {"field": "status", "states": ["checked_in"]}  # read from the flow's steps
+    assert visit["complete"]["moves_to"] == {"field": "status", "state": "completed"}
 
 
 def test_available_when_keeps_only_real_states():

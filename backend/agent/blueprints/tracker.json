@@ -1,6 +1,7 @@
 {
  "id": "tracker",
  "title": "Project and issue tracker",
+ "icon": "🐞",
  "keywords": [
   "project",
   "issue",
@@ -10,29 +11,36 @@
   "kanban",
   "jira",
   "tracker",
-  "ticket"
+  "scrum"
  ],
- "summary": "Projects, sprints, issues with a workflow and story points, comments; live board updates.",
- "prompt": "A project tracker like Jira: projects, sprints, issues with priority, story points and a workflow from backlog to done, and comments on issues.",
+ "summary": "Sprints with points, a work-in-progress limit and a live board, like Jira.",
+ "prompt": "A project tracker like Jira: projects, sprints and issues with priority, story points and a workflow from backlog to done. A developer works on at most 3 issues at a time. Issues are planned into a sprint, which adds up its points. Only one sprint per project is active, and closing it moves unfinished issues back to the backlog.",
+ "highlights": [
+  "At most 3 issues in progress per developer",
+  "Sprints add up planned and finished points by themselves",
+  "Closing a sprint sends unfinished work back to the backlog"
+ ],
  "spec": {
   "project_name": "issue_tracker",
-  "description": "Projects, sprints, issues with a workflow, and comments.",
+  "description": "Plan sprints, move work across the board and see what got done.",
   "auth": true,
+  "features": [
+   "audit_log"
+  ],
   "roles": [
    {
-    "name": "developer"
+    "name": "developer",
+    "description": "builds things"
    },
    {
     "name": "manager",
-    "self_signup": false
+    "self_signup": false,
+    "description": "plans the work"
    }
   ],
   "entities": [
    {
     "name": "Project",
-    "write_roles": [
-     "manager"
-    ],
     "fields": [
      {
       "name": "key",
@@ -46,6 +54,9 @@
       "type": "text",
       "required": false
      }
+    ],
+    "write_roles": [
+     "manager"
     ],
     "sample_rows": [
      {
@@ -67,14 +78,11 @@
    },
    {
     "name": "Sprint",
-    "write_roles": [
-     "manager"
-    ],
     "fields": [
      {
       "name": "project_id",
-      "references": "Project",
-      "on_delete": "cascade"
+      "type": "int",
+      "references": "Project"
      },
      {
       "name": "name"
@@ -86,6 +94,16 @@
      {
       "name": "ends_on",
       "type": "date"
+     },
+     {
+      "name": "points_planned",
+      "type": "int",
+      "min": 0
+     },
+     {
+      "name": "points_done",
+      "type": "int",
+      "min": 0
      },
      {
       "name": "status",
@@ -104,76 +122,91 @@
       }
      }
     ],
+    "write_roles": [
+     "manager"
+    ],
     "sample_rows": [
      {
       "project_id": 1,
       "name": "WEB Sprint 14",
       "starts_on": "2026-10-19",
       "ends_on": "2026-11-01",
-      "status": "active"
+      "status": "active",
+      "points_planned": 20,
+      "points_done": 7
      },
      {
       "project_id": 2,
       "name": "APP Sprint 7",
       "starts_on": "2026-10-26",
       "ends_on": "2026-11-08",
-      "status": "active"
+      "status": "active",
+      "points_planned": 25,
+      "points_done": 0
      },
      {
       "project_id": 1,
       "name": "WEB Sprint 13",
       "starts_on": "2026-10-05",
       "ends_on": "2026-10-18",
-      "status": "closed"
+      "status": "closed",
+      "points_planned": 8,
+      "points_done": 8
      },
      {
       "project_id": 2,
       "name": "APP Sprint 6",
       "starts_on": "2026-10-05",
       "ends_on": "2026-10-18",
-      "status": "closed"
+      "status": "closed",
+      "points_planned": 23,
+      "points_done": 23
      },
      {
       "project_id": 3,
       "name": "OPS Sprint 3",
       "starts_on": "2026-10-19",
       "ends_on": "2026-11-01",
-      "status": "active"
+      "status": "active",
+      "points_planned": 17,
+      "points_done": 0
      },
      {
       "project_id": 3,
       "name": "OPS Sprint 2",
       "starts_on": "2026-10-05",
       "ends_on": "2026-10-18",
-      "status": "closed"
+      "status": "closed",
+      "points_planned": 8,
+      "points_done": 8
      },
      {
       "project_id": 1,
       "name": "WEB Sprint 15",
       "starts_on": "2026-11-02",
       "ends_on": "2026-11-15",
-      "status": "planned"
+      "status": "planned",
+      "points_planned": 0,
+      "points_done": 0
      }
     ]
    },
    {
     "name": "Issue",
-    "realtime": true,
     "fields": [
      {
       "name": "project_id",
-      "references": "Project",
-      "on_delete": "cascade"
+      "type": "int",
+      "references": "Project"
      },
      {
       "name": "sprint_id",
+      "type": "int",
       "references": "Sprint",
-      "on_delete": "set_null",
       "required": false
      },
      {
-      "name": "title",
-      "index": true
+      "name": "title"
      },
      {
       "name": "kind",
@@ -197,6 +230,12 @@
       "type": "int",
       "min": 0,
       "max": 40
+     },
+     {
+      "name": "assignee_id",
+      "type": "int",
+      "references": "User",
+      "required": false
      },
      {
       "name": "status",
@@ -226,6 +265,7 @@
       }
      }
     ],
+    "realtime": true,
     "sample_rows": [
      {
       "project_id": 1,
@@ -234,7 +274,8 @@
       "kind": "story",
       "priority": "high",
       "story_points": 5,
-      "status": "in_progress"
+      "status": "in_progress",
+      "assignee_id": 1
      },
      {
       "project_id": 1,
@@ -243,7 +284,8 @@
       "kind": "bug",
       "priority": "critical",
       "story_points": 3,
-      "status": "in_review"
+      "status": "in_review",
+      "assignee_id": 2
      },
      {
       "project_id": 1,
@@ -252,7 +294,8 @@
       "kind": "task",
       "priority": "medium",
       "story_points": 2,
-      "status": "todo"
+      "status": "todo",
+      "assignee_id": null
      },
      {
       "project_id": 2,
@@ -261,7 +304,8 @@
       "kind": "story",
       "priority": "medium",
       "story_points": 8,
-      "status": "backlog"
+      "status": "backlog",
+      "assignee_id": null
      },
      {
       "project_id": 3,
@@ -269,7 +313,8 @@
       "kind": "task",
       "priority": "high",
       "story_points": 1,
-      "status": "done"
+      "status": "done",
+      "assignee_id": 1
      },
      {
       "project_id": 2,
@@ -278,7 +323,8 @@
       "kind": "bug",
       "priority": "critical",
       "story_points": 5,
-      "status": "todo"
+      "status": "todo",
+      "assignee_id": null
      },
      {
       "project_id": 1,
@@ -287,7 +333,8 @@
       "kind": "story",
       "priority": "high",
       "story_points": 5,
-      "status": "done"
+      "status": "done",
+      "assignee_id": 3
      },
      {
       "project_id": 1,
@@ -296,7 +343,8 @@
       "kind": "bug",
       "priority": "medium",
       "story_points": 2,
-      "status": "done"
+      "status": "done",
+      "assignee_id": 4
      },
      {
       "project_id": 1,
@@ -305,7 +353,8 @@
       "kind": "task",
       "priority": "low",
       "story_points": 1,
-      "status": "done"
+      "status": "done",
+      "assignee_id": 1
      },
      {
       "project_id": 1,
@@ -314,7 +363,8 @@
       "kind": "bug",
       "priority": "high",
       "story_points": 2,
-      "status": "done"
+      "status": "done",
+      "assignee_id": 2
      },
      {
       "project_id": 1,
@@ -323,7 +373,8 @@
       "kind": "story",
       "priority": "medium",
       "story_points": 5,
-      "status": "done"
+      "status": "done",
+      "assignee_id": 3
      },
      {
       "project_id": 1,
@@ -332,7 +383,8 @@
       "kind": "task",
       "priority": "high",
       "story_points": 3,
-      "status": "in_progress"
+      "status": "in_progress",
+      "assignee_id": 4
      },
      {
       "project_id": 2,
@@ -341,7 +393,8 @@
       "kind": "story",
       "priority": "medium",
       "story_points": 8,
-      "status": "done"
+      "status": "done",
+      "assignee_id": 1
      },
      {
       "project_id": 2,
@@ -350,7 +403,8 @@
       "kind": "story",
       "priority": "high",
       "story_points": 13,
-      "status": "done"
+      "status": "done",
+      "assignee_id": 2
      },
      {
       "project_id": 2,
@@ -359,7 +413,8 @@
       "kind": "bug",
       "priority": "medium",
       "story_points": 2,
-      "status": "done"
+      "status": "done",
+      "assignee_id": 3
      },
      {
       "project_id": 2,
@@ -368,7 +423,8 @@
       "kind": "story",
       "priority": "high",
       "story_points": 8,
-      "status": "in_progress"
+      "status": "in_progress",
+      "assignee_id": 4
      },
      {
       "project_id": 2,
@@ -377,7 +433,8 @@
       "kind": "bug",
       "priority": "low",
       "story_points": 1,
-      "status": "in_review"
+      "status": "in_review",
+      "assignee_id": 1
      },
      {
       "project_id": 2,
@@ -386,7 +443,8 @@
       "kind": "task",
       "priority": "medium",
       "story_points": 3,
-      "status": "todo"
+      "status": "todo",
+      "assignee_id": null
      },
      {
       "project_id": 3,
@@ -395,7 +453,8 @@
       "kind": "story",
       "priority": "high",
       "story_points": 3,
-      "status": "in_progress"
+      "status": "in_progress",
+      "assignee_id": 3
      },
      {
       "project_id": 3,
@@ -404,7 +463,8 @@
       "kind": "task",
       "priority": "critical",
       "story_points": 5,
-      "status": "in_progress"
+      "status": "in_progress",
+      "assignee_id": 4
      },
      {
       "project_id": 3,
@@ -413,7 +473,8 @@
       "kind": "story",
       "priority": "medium",
       "story_points": 8,
-      "status": "todo"
+      "status": "todo",
+      "assignee_id": null
      },
      {
       "project_id": 3,
@@ -422,7 +483,8 @@
       "kind": "bug",
       "priority": "high",
       "story_points": 1,
-      "status": "in_review"
+      "status": "in_review",
+      "assignee_id": 2
      },
      {
       "project_id": 3,
@@ -431,7 +493,8 @@
       "kind": "task",
       "priority": "high",
       "story_points": 3,
-      "status": "done"
+      "status": "done",
+      "assignee_id": 3
      },
      {
       "project_id": 3,
@@ -440,7 +503,8 @@
       "kind": "story",
       "priority": "medium",
       "story_points": 5,
-      "status": "done"
+      "status": "done",
+      "assignee_id": 4
      },
      {
       "project_id": 1,
@@ -448,7 +512,8 @@
       "kind": "story",
       "priority": "low",
       "story_points": 2,
-      "status": "backlog"
+      "status": "backlog",
+      "assignee_id": null
      },
      {
       "project_id": 2,
@@ -456,7 +521,8 @@
       "kind": "story",
       "priority": "low",
       "story_points": 13,
-      "status": "backlog"
+      "status": "backlog",
+      "assignee_id": null
      },
      {
       "project_id": 3,
@@ -464,7 +530,8 @@
       "kind": "story",
       "priority": "low",
       "story_points": 5,
-      "status": "backlog"
+      "status": "backlog",
+      "assignee_id": null
      },
      {
       "project_id": 1,
@@ -472,18 +539,23 @@
       "kind": "story",
       "priority": "medium",
       "story_points": 8,
-      "status": "backlog"
+      "status": "backlog",
+      "assignee_id": null
      }
     ]
    },
    {
     "name": "Comment",
-    "write_access": "owner",
     "fields": [
      {
       "name": "issue_id",
-      "references": "Issue",
-      "on_delete": "cascade"
+      "type": "int",
+      "references": "Issue"
+     },
+     {
+      "name": "author_id",
+      "type": "int",
+      "references": "User"
      },
      {
       "name": "body",
@@ -493,151 +565,352 @@
     "sample_rows": [
      {
       "issue_id": 1,
-      "body": "Video is 14 MB, can we compress it?"
+      "body": "Video is 14 MB, can we compress it?",
+      "author_id": 1
      },
      {
       "issue_id": 2,
-      "body": "Added a honeypot field, please review."
+      "body": "Added a honeypot field, please review.",
+      "author_id": 2
      },
      {
       "issue_id": 6,
-      "body": "Reproduced on Pixel 9, stack trace attached."
+      "body": "Reproduced on Pixel 9, stack trace attached.",
+      "author_id": 3
      },
      {
       "issue_id": 1,
-      "body": "A poster image first would help on slow phones."
+      "body": "A poster image first would help on slow phones.",
+      "author_id": 4
      },
      {
       "issue_id": 12,
-      "body": "The date picker cannot be used with a keyboard."
+      "body": "The date picker cannot be used with a keyboard.",
+      "author_id": 5
      },
      {
       "issue_id": 16,
-      "body": "Works on Face ID, fingerprint next."
+      "body": "Works on Face ID, fingerprint next.",
+      "author_id": 1
      },
      {
       "issue_id": 19,
-      "body": "80% is late for the logs disk, let us say 70%."
+      "body": "80% is late for the logs disk, let us say 70%.",
+      "author_id": 2
      },
      {
       "issue_id": 20,
-      "body": "Restore took 41 minutes on staging."
+      "body": "Restore took 41 minutes on staging.",
+      "author_id": 3
      },
      {
       "issue_id": 22,
-      "body": "New certificate requested, waiting for DNS."
+      "body": "New certificate requested, waiting for DNS.",
+      "author_id": 4
      },
      {
       "issue_id": 17,
-      "body": "Fixed, the title came from the previous post."
+      "body": "Fixed, the title came from the previous post.",
+      "author_id": 5
      },
      {
       "issue_id": 18,
-      "body": "Two breaking changes in the camera module."
+      "body": "Two breaking changes in the camera module.",
+      "author_id": 1
      },
      {
       "issue_id": 7,
-      "body": "Legal wants the yearly price to show the total."
+      "body": "Legal wants the yearly price to show the total.",
+      "author_id": 2
      }
     ]
    }
   ],
   "actions": [
    {
+    "name": "plan",
+    "entity": "Issue",
+    "path": "/{item_id}/plan",
+    "kind": "flow",
+    "description": "Put the issue into a sprint.",
+    "rules": [
+     "409 if the sprint is closed or belongs to another project",
+     "Adds its points to the sprint"
+    ],
+    "roles": [],
+    "inputs": [
+     {
+      "name": "sprint_id",
+      "type": "int",
+      "references": "Sprint"
+     }
+    ],
+    "steps": [
+     {
+      "do": "check",
+      "on": "input.sprint_id",
+      "field": "status",
+      "op": "!=",
+      "value": "closed",
+      "error": "this sprint is closed"
+     },
+     {
+      "do": "check",
+      "on": "",
+      "field": "project_id",
+      "op": "==",
+      "value": "=input.sprint_id.project_id",
+      "error": "this sprint belongs to another project"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "todo"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "sprint_id",
+      "value": "=input.sprint_id"
+     },
+     {
+      "do": "adjust",
+      "on": "sprint_id",
+      "field": "points_planned",
+      "op": "+",
+      "value": "=story_points",
+      "error": ""
+     }
+    ]
+   },
+   {
     "name": "start_work",
     "entity": "Issue",
     "path": "/{item_id}/start-work",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
+    "kind": "flow",
+    "description": "Take the issue.",
+    "rules": [
+     "409 if you already have 3 issues in progress"
+    ],
     "roles": [],
     "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "in_progress"
+    "steps": [
+     {
+      "do": "count",
+      "entity": "Issue",
+      "where": {
+       "assignee_id": "=user.id",
+       "status": "in_progress"
+      },
+      "op": "<",
+      "value": 3,
+      "error": "you already have 3 issues in progress: finish one first"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "in_progress"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "assignee_id",
+      "value": "=user.id"
+     }
+    ],
+    "available_when": {
+     "status": [
+      "todo",
+      "in_review"
+     ]
+    }
    },
    {
     "name": "send_to_review",
     "entity": "Issue",
     "path": "/{item_id}/send-to-review",
     "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [],
-    "inputs": [],
-    "direction": "add",
     "field": "status",
-    "target": "in_review"
+    "target": "in_review",
+    "roles": [],
+    "description": "Ready for someone else to look at.",
+    "rules": []
    },
    {
     "name": "close",
     "entity": "Issue",
     "path": "/{item_id}/close",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "done"
-   },
-   {
-    "name": "plan",
-    "entity": "Issue",
-    "path": "/{item_id}/plan",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "todo"
-   },
-   {
-    "name": "add_points",
-    "entity": "Issue",
-    "path": "/{item_id}/add-points",
-    "kind": "adjust",
-    "description": "Re-estimate upwards.",
+    "kind": "flow",
+    "description": "Reviewed and done.",
     "rules": [
-     "409 above 40 points"
+     "409 unless it is in review",
+     "409 if you worked on it yourself",
+     "Adds its points to the sprint’s result"
     ],
     "roles": [],
     "inputs": [],
-    "direction": "add",
-    "field": "story_points"
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "assignee_id",
+      "op": "!=",
+      "value": "=user.id",
+      "error": "someone else has to review your work"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "done"
+     },
+     {
+      "do": "if",
+      "on": "",
+      "field": "sprint_id",
+      "op": "!=",
+      "value": null,
+      "steps": [
+       {
+        "do": "adjust",
+        "on": "sprint_id",
+        "field": "points_done",
+        "op": "+",
+        "value": "=story_points",
+        "error": ""
+       }
+      ],
+      "otherwise": []
+     }
+    ]
+   },
+   {
+    "name": "add_comment",
+    "entity": "Issue",
+    "path": "/{item_id}/add-comment",
+    "kind": "flow",
+    "description": "Say something about the issue.",
+    "rules": [],
+    "roles": [],
+    "inputs": [
+     {
+      "name": "body",
+      "type": "text"
+     }
+    ],
+    "steps": [
+     {
+      "do": "create",
+      "entity": "Comment",
+      "values": {
+       "issue_id": "=id",
+       "author_id": "=user.id",
+       "body": "=input.body"
+      }
+     }
+    ]
    },
    {
     "name": "start_sprint",
     "entity": "Sprint",
     "path": "/{item_id}/start-sprint",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
+    "kind": "flow",
+    "description": "Start working on the sprint.",
+    "rules": [
+     "409 if the project already has an active sprint"
+    ],
     "roles": [
      "manager"
     ],
     "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "active"
+    "steps": [
+     {
+      "do": "count",
+      "entity": "Sprint",
+      "where": {
+       "project_id": "=project_id",
+       "status": "active"
+      },
+      "op": "==",
+      "value": 0,
+      "error": "this project already has an active sprint"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "active"
+     }
+    ]
    },
    {
     "name": "close_sprint",
     "entity": "Sprint",
     "path": "/{item_id}/close-sprint",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
+    "kind": "flow",
+    "description": "Finish the sprint.",
+    "rules": [
+     "Unfinished issues go back to the backlog, without a sprint"
+    ],
     "roles": [
      "manager"
     ],
     "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "closed"
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "closed"
+     },
+     {
+      "do": "each",
+      "entity": "Issue",
+      "where": {
+       "sprint_id": "=id",
+       "status": [
+        "todo"
+       ]
+      },
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "backlog"
+       },
+       {
+        "do": "set",
+        "on": "",
+        "field": "sprint_id",
+        "value": null
+       }
+      ],
+      "limit": 0
+     },
+     {
+      "do": "each",
+      "entity": "Issue",
+      "where": {
+       "sprint_id": "=id",
+       "status": [
+        "in_progress",
+        "in_review"
+       ]
+      },
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "sprint_id",
+        "value": null
+       }
+      ],
+      "limit": 0
+     }
+    ]
    }
   ]
  }

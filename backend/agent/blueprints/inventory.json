@@ -1,6 +1,7 @@
 {
  "id": "inventory",
  "title": "Inventory and orders",
+ "icon": "📦",
  "keywords": [
   "inventory",
   "stock",
@@ -12,27 +13,35 @@
   "ecommerce",
   "supplier"
  ],
- "summary": "Products with stock and reservations, suppliers, customer orders with a fulfilment workflow.",
- "prompt": "An inventory and order system: products with stock on hand and reserved stock, suppliers, customers, and orders that move from pending to paid, shipped and delivered.",
+ "summary": "Orders reserve stock, shipping books it out, and every movement is on record.",
+ "prompt": "An inventory and order system: customers start an order and add products. Adding a product reserves stock and updates the total, and fails when too little is left. Staff ship paid orders, which books the stock out, and restock products. Cancelling an order puts the stock back. Every stock movement is recorded. Customers only see their own orders.",
+ "highlights": [
+  "Adding a product reserves the stock and updates the total together",
+  "Cancelling puts every item back on the shelf",
+  "A movement log explains every change of stock"
+ ],
  "spec": {
   "project_name": "inventory_orders",
-  "description": "Inventory, suppliers, customers and order fulfilment.",
+  "description": "Stock you can trust: every order and every movement adds up.",
   "auth": true,
+  "features": [
+   "audit_log",
+   "rate_limit"
+  ],
   "roles": [
    {
-    "name": "staff",
-    "self_signup": false
+    "name": "customer",
+    "description": "orders products"
    },
    {
-    "name": "customer"
+    "name": "staff",
+    "self_signup": false,
+    "description": "runs the warehouse"
    }
   ],
   "entities": [
    {
     "name": "Supplier",
-    "write_roles": [
-     "staff"
-    ],
     "fields": [
      {
       "name": "name"
@@ -44,6 +53,9 @@
      {
       "name": "country"
      }
+    ],
+    "write_roles": [
+     "staff"
     ],
     "sample_rows": [
      {
@@ -75,22 +87,18 @@
    },
    {
     "name": "Product",
-    "write_roles": [
-     "staff"
-    ],
     "fields": [
      {
       "name": "sku",
       "unique": true
      },
      {
-      "name": "name",
-      "index": true
+      "name": "name"
      },
      {
       "name": "supplier_id",
-      "references": "Supplier",
-      "on_delete": "restrict"
+      "type": "int",
+      "references": "Supplier"
      },
      {
       "name": "price",
@@ -108,6 +116,10 @@
       "min": 0
      }
     ],
+    "write_roles": [
+     "staff"
+    ],
+    "realtime": true,
     "sample_rows": [
      {
       "sku": "TSH-BLK-M",
@@ -241,9 +253,6 @@
    },
    {
     "name": "Customer",
-    "write_roles": [
-     "staff"
-    ],
     "fields": [
      {
       "name": "full_name"
@@ -255,6 +264,11 @@
      {
       "name": "city"
      }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "customer",
+     "staff"
     ],
     "sample_rows": [
      {
@@ -281,17 +295,25 @@
    },
    {
     "name": "Order",
-    "realtime": true,
     "fields": [
      {
       "name": "customer_id",
-      "references": "Customer",
-      "on_delete": "restrict"
+      "type": "int",
+      "references": "Customer"
+     },
+     {
+      "name": "placed_on",
+      "type": "date"
      },
      {
       "name": "total",
       "type": "decimal",
       "min": 0
+     },
+     {
+      "name": "shipped_on",
+      "type": "date",
+      "required": false
      },
      {
       "name": "status",
@@ -317,31 +339,41 @@
       }
      }
     ],
+    "write_access": "owner",
+    "write_roles": [
+     "staff"
+    ],
+    "realtime": true,
     "sample_rows": [
      {
       "customer_id": 1,
       "total": 88.0,
-      "status": "paid"
+      "status": "paid",
+      "placed_on": "2026-10-20"
      },
      {
       "customer_id": 2,
       "total": 39.9,
-      "status": "shipped"
+      "status": "shipped",
+      "placed_on": "2026-10-20"
      },
      {
       "customer_id": 3,
       "total": 55.5,
-      "status": "pending"
+      "status": "pending",
+      "placed_on": "2026-10-20"
      },
      {
       "customer_id": 4,
       "total": 147.0,
-      "status": "delivered"
+      "status": "delivered",
+      "placed_on": "2026-10-20"
      },
      {
       "customer_id": 2,
       "total": 18.5,
-      "status": "cancelled"
+      "status": "cancelled",
+      "placed_on": "2026-10-20"
      }
     ]
    },
@@ -350,13 +382,13 @@
     "fields": [
      {
       "name": "order_id",
-      "references": "Order",
-      "on_delete": "cascade"
+      "type": "int",
+      "references": "Order"
      },
      {
       "name": "product_id",
-      "references": "Product",
-      "on_delete": "restrict"
+      "type": "int",
+      "references": "Product"
      },
      {
       "name": "quantity",
@@ -368,6 +400,10 @@
       "type": "decimal",
       "min": 0
      }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "staff"
     ],
     "sample_rows": [
      {
@@ -449,60 +485,390 @@
       "unit_price": 34.5
      }
     ]
+   },
+   {
+    "name": "StockMovement",
+    "fields": [
+     {
+      "name": "product_id",
+      "type": "int",
+      "references": "Product"
+     },
+     {
+      "name": "kind",
+      "choices": [
+       "received",
+       "shipped",
+       "written_off"
+      ]
+     },
+     {
+      "name": "quantity",
+      "type": "int",
+      "min": 1
+     },
+     {
+      "name": "note",
+      "required": false
+     },
+     {
+      "name": "moved_on",
+      "type": "date"
+     }
+    ],
+    "write_roles": [
+     "staff"
+    ],
+    "sample_rows": [
+     {
+      "product_id": 1,
+      "kind": "received",
+      "quantity": 60,
+      "note": "Delivery",
+      "moved_on": "2026-10-01"
+     },
+     {
+      "product_id": 3,
+      "kind": "shipped",
+      "quantity": 4,
+      "note": "Order shipped",
+      "moved_on": "2026-10-03"
+     },
+     {
+      "product_id": 5,
+      "kind": "written_off",
+      "quantity": 2,
+      "note": "Damaged in storage",
+      "moved_on": "2026-10-05"
+     },
+     {
+      "product_id": 7,
+      "kind": "received",
+      "quantity": 20,
+      "note": "Delivery",
+      "moved_on": "2026-10-06"
+     },
+     {
+      "product_id": 11,
+      "kind": "shipped",
+      "quantity": 1,
+      "note": "Order shipped",
+      "moved_on": "2026-10-08"
+     },
+     {
+      "product_id": 9,
+      "kind": "received",
+      "quantity": 120,
+      "note": "Delivery",
+      "moved_on": "2026-10-11"
+     },
+     {
+      "product_id": 2,
+      "kind": "shipped",
+      "quantity": 2,
+      "note": "Order shipped",
+      "moved_on": "2026-10-12"
+     }
+    ]
    }
   ],
   "actions": [
    {
+    "name": "start_order",
+    "entity": "Customer",
+    "path": "/{item_id}/start-order",
+    "kind": "flow",
+    "description": "Open an empty order for this customer.",
+    "rules": [
+     "Then add products to it"
+    ],
+    "roles": [
+     "customer",
+     "staff"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "create",
+      "entity": "Order",
+      "values": {
+       "customer_id": "=id",
+       "placed_on": "=today",
+       "total": 0,
+       "owner_id": "=owner_id"
+      }
+     }
+    ]
+   },
+   {
+    "name": "add_to_order",
+    "entity": "Product",
+    "path": "/{item_id}/add-to-order",
+    "kind": "flow",
+    "description": "Put this product on an open order.",
+    "rules": [
+     "409 if the order is not open any more",
+     "409 if too little stock is left",
+     "Reserves the stock and updates the order total"
+    ],
+    "roles": [
+     "customer",
+     "staff"
+    ],
+    "inputs": [
+     {
+      "name": "order_id",
+      "type": "int",
+      "references": "Order"
+     },
+     {
+      "name": "quantity",
+      "type": "int",
+      "min": 1
+     }
+    ],
+    "steps": [
+     {
+      "do": "check",
+      "on": "input.order_id",
+      "field": "status",
+      "op": "==",
+      "value": "pending",
+      "error": "this order is not open any more"
+     },
+     {
+      "do": "adjust",
+      "on": "",
+      "field": "stock_on_hand",
+      "op": "-",
+      "value": "=input.quantity",
+      "error": "too little stock is left"
+     },
+     {
+      "do": "adjust",
+      "on": "",
+      "field": "stock_reserved",
+      "op": "+",
+      "value": "=input.quantity",
+      "error": ""
+     },
+     {
+      "do": "create",
+      "entity": "OrderItem",
+      "values": {
+       "order_id": "=input.order_id",
+       "product_id": "=id",
+       "quantity": "=input.quantity",
+       "unit_price": "=price",
+       "owner_id": "=input.order_id.owner_id"
+      }
+     },
+     {
+      "do": "adjust",
+      "on": "input.order_id",
+      "field": "total",
+      "op": "+",
+      "value": "=price*input.quantity",
+      "error": ""
+     }
+    ]
+   },
+   {
+    "name": "pay",
+    "entity": "Order",
+    "path": "/{item_id}/pay",
+    "kind": "flow",
+    "description": "Pay the order.",
+    "rules": [
+     "409 if the order is empty"
+    ],
+    "roles": [
+     "customer",
+     "staff"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "total",
+      "op": ">",
+      "value": 0,
+      "error": "this order is empty: add a product first"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "paid"
+     }
+    ]
+   },
+   {
+    "name": "ship",
+    "entity": "Order",
+    "path": "/{item_id}/ship",
+    "kind": "flow",
+    "description": "Send the parcel.",
+    "rules": [
+     "409 unless the order is paid",
+     "Books the reserved stock out and records each movement"
+    ],
+    "roles": [
+     "staff"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "shipped"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "shipped_on",
+      "value": "=today"
+     },
+     {
+      "do": "each",
+      "entity": "OrderItem",
+      "where": {
+       "order_id": "=id"
+      },
+      "steps": [
+       {
+        "do": "adjust",
+        "on": "product_id",
+        "field": "stock_reserved",
+        "op": "-",
+        "value": "=quantity",
+        "error": ""
+       },
+       {
+        "do": "create",
+        "entity": "StockMovement",
+        "values": {
+         "product_id": "=product_id",
+         "kind": "shipped",
+         "quantity": "=quantity",
+         "note": "Order shipped",
+         "moved_on": "=today"
+        }
+       }
+      ],
+      "limit": 0
+     }
+    ]
+   },
+   {
+    "name": "deliver",
+    "entity": "Order",
+    "path": "/{item_id}/deliver",
+    "kind": "transition",
+    "field": "status",
+    "target": "delivered",
+    "roles": [
+     "staff"
+    ],
+    "description": "The customer has it.",
+    "rules": []
+   },
+   {
+    "name": "cancel",
+    "entity": "Order",
+    "path": "/{item_id}/cancel",
+    "kind": "flow",
+    "description": "Cancel and put everything back.",
+    "rules": [
+     "409 once the order is shipped",
+     "Every item goes back on the shelf"
+    ],
+    "roles": [
+     "customer",
+     "staff"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "cancelled"
+     },
+     {
+      "do": "each",
+      "entity": "OrderItem",
+      "where": {
+       "order_id": "=id"
+      },
+      "steps": [
+       {
+        "do": "adjust",
+        "on": "product_id",
+        "field": "stock_reserved",
+        "op": "-",
+        "value": "=quantity",
+        "error": ""
+       },
+       {
+        "do": "adjust",
+        "on": "product_id",
+        "field": "stock_on_hand",
+        "op": "+",
+        "value": "=quantity",
+        "error": ""
+       }
+      ],
+      "limit": 0
+     }
+    ]
+   },
+   {
     "name": "restock",
     "entity": "Product",
     "path": "/{item_id}/restock",
-    "kind": "adjust",
+    "kind": "flow",
     "description": "Goods arrive from the supplier.",
     "rules": [],
     "roles": [
      "staff"
     ],
-    "inputs": [],
-    "direction": "add",
-    "field": "stock_on_hand"
-   },
-   {
-    "name": "reserve",
-    "entity": "Product",
-    "path": "/{item_id}/reserve",
-    "kind": "move",
-    "description": "Hold stock for an order.",
-    "rules": [
-     "409 if not enough stock is on hand"
+    "inputs": [
+     {
+      "name": "quantity",
+      "type": "int",
+      "min": 1
+     }
     ],
-    "roles": [
-     "staff"
-    ],
-    "inputs": [],
-    "direction": "add",
-    "field": "stock_on_hand",
-    "target": "stock_reserved"
-   },
-   {
-    "name": "release_reservation",
-    "entity": "Product",
-    "path": "/{item_id}/release-reservation",
-    "kind": "move",
-    "description": "Put held stock back.",
-    "rules": [],
-    "roles": [
-     "staff"
-    ],
-    "inputs": [],
-    "direction": "add",
-    "field": "stock_reserved",
-    "target": "stock_on_hand"
+    "steps": [
+     {
+      "do": "adjust",
+      "on": "",
+      "field": "stock_on_hand",
+      "op": "+",
+      "value": "=input.quantity",
+      "error": ""
+     },
+     {
+      "do": "create",
+      "entity": "StockMovement",
+      "values": {
+       "product_id": "=id",
+       "kind": "received",
+       "quantity": "=input.quantity",
+       "note": "Delivery",
+       "moved_on": "=today"
+      }
+     }
+    ]
    },
    {
     "name": "write_off",
     "entity": "Product",
     "path": "/{item_id}/write-off",
-    "kind": "adjust",
+    "kind": "flow",
     "description": "Damaged or lost stock.",
     "rules": [
      "409 if more than the stock on hand"
@@ -510,67 +876,37 @@
     "roles": [
      "staff"
     ],
-    "inputs": [],
-    "direction": "subtract",
-    "field": "stock_on_hand"
-   },
-   {
-    "name": "mark_paid",
-    "entity": "Order",
-    "path": "/{item_id}/mark-paid",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [
-     "staff"
+    "inputs": [
+     {
+      "name": "quantity",
+      "type": "int",
+      "min": 1
+     },
+     {
+      "name": "reason"
+     }
     ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "paid"
-   },
-   {
-    "name": "ship",
-    "entity": "Order",
-    "path": "/{item_id}/ship",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [
-     "staff"
-    ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "shipped"
-   },
-   {
-    "name": "deliver",
-    "entity": "Order",
-    "path": "/{item_id}/deliver",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [
-     "staff"
-    ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "delivered"
-   },
-   {
-    "name": "cancel",
-    "entity": "Order",
-    "path": "/{item_id}/cancel",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "cancelled"
+    "steps": [
+     {
+      "do": "adjust",
+      "on": "",
+      "field": "stock_on_hand",
+      "op": "-",
+      "value": "=input.quantity",
+      "error": ""
+     },
+     {
+      "do": "create",
+      "entity": "StockMovement",
+      "values": {
+       "product_id": "=id",
+       "kind": "written_off",
+       "quantity": "=input.quantity",
+       "note": "=input.reason",
+       "moved_on": "=today"
+      }
+     }
+    ]
    }
   ]
  }

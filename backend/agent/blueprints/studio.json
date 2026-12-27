@@ -1,0 +1,877 @@
+{
+ "id": "studio",
+ "title": "Class booking with waitlist",
+ "icon": "🧘",
+ "keywords": [
+  "gym",
+  "class",
+  "booking",
+  "studio",
+  "fitness",
+  "yoga",
+  "waitlist",
+  "capacity",
+  "session",
+  "trainer"
+ ],
+ "summary": "Classes fill up, a waiting list moves up by itself, and class credits are counted.",
+ "prompt": "A studio booking system: members book classes with credits. A class has a limited number of places; when it is full, members join a waiting list, and when someone cancels, the first one waiting gets the place and pays one credit. Coaches check people in and finish the class, which marks everyone else as no-show. The front desk sells credits and cancels classes, which returns the credits. Members see only their own bookings.",
+ "highlights": [
+  "A full class starts a waiting list, which moves up by itself",
+  "Each place costs one credit; cancelling returns it",
+  "Finishing a class marks who did not come"
+ ],
+ "spec": {
+  "project_name": "class_booking",
+  "description": "Find a class, book your place, show up.",
+  "auth": true,
+  "features": [
+   "audit_log",
+   "rate_limit"
+  ],
+  "roles": [
+   {
+    "name": "member",
+    "description": "books classes"
+   },
+   {
+    "name": "coach",
+    "self_signup": false,
+    "description": "teaches"
+   },
+   {
+    "name": "front_desk",
+    "self_signup": false,
+    "description": "runs the studio"
+   }
+  ],
+  "entities": [
+   {
+    "name": "ClassType",
+    "fields": [
+     {
+      "name": "title"
+     },
+     {
+      "name": "level",
+      "choices": [
+       "beginner",
+       "all_levels",
+       "advanced"
+      ]
+     },
+     {
+      "name": "duration_minutes",
+      "type": "int",
+      "min": 15,
+      "max": 180
+     },
+     {
+      "name": "description",
+      "type": "text"
+     }
+    ],
+    "write_roles": [
+     "front_desk"
+    ],
+    "sample_rows": [
+     {
+      "title": "Morning Yoga",
+      "level": "all_levels",
+      "duration_minutes": 60,
+      "description": "Wake up slowly: breathing, stretching and a long rest at the end."
+     },
+     {
+      "title": "Power Pilates",
+      "level": "advanced",
+      "duration_minutes": 50,
+      "description": "Core strength on the mat, at a brisk pace."
+     },
+     {
+      "title": "Spin Intervals",
+      "level": "all_levels",
+      "duration_minutes": 45,
+      "description": "Hills and sprints on the bike, with loud music."
+     },
+     {
+      "title": "Boxing Basics",
+      "level": "beginner",
+      "duration_minutes": 60,
+      "description": "Stance, footwork and your first combinations."
+     },
+     {
+      "title": "Deep Stretch",
+      "level": "beginner",
+      "duration_minutes": 45,
+      "description": "Hips, back and shoulders. Good after a long day at a desk."
+     }
+    ]
+   },
+   {
+    "name": "Coach",
+    "fields": [
+     {
+      "name": "full_name"
+     },
+     {
+      "name": "specialty"
+     },
+     {
+      "name": "email",
+      "unique": true
+     }
+    ],
+    "write_roles": [
+     "front_desk"
+    ],
+    "sample_rows": [
+     {
+      "full_name": "Maya Lin",
+      "specialty": "Yoga and mobility",
+      "email": "maya.lin@studio.example"
+     },
+     {
+      "full_name": "Marcus Kane",
+      "specialty": "Strength and boxing",
+      "email": "marcus.kane@studio.example"
+     },
+     {
+      "full_name": "Elena Rostova",
+      "specialty": "Cycling",
+      "email": "elena.rostova@studio.example"
+     },
+     {
+      "full_name": "David Osei",
+      "specialty": "Pilates",
+      "email": "david.osei@studio.example"
+     }
+    ]
+   },
+   {
+    "name": "ClassSession",
+    "fields": [
+     {
+      "name": "class_type_id",
+      "type": "int",
+      "references": "ClassType"
+     },
+     {
+      "name": "coach_id",
+      "type": "int",
+      "references": "Coach"
+     },
+     {
+      "name": "room",
+      "choices": [
+       "Studio A",
+       "Studio B",
+       "Bike room"
+      ]
+     },
+     {
+      "name": "starts_at",
+      "type": "datetime"
+     },
+     {
+      "name": "capacity",
+      "type": "int",
+      "min": 1,
+      "max": 60
+     },
+     {
+      "name": "booked_count",
+      "type": "int",
+      "min": 0
+     },
+     {
+      "name": "waiting_count",
+      "type": "int",
+      "min": 0
+     },
+     {
+      "name": "status",
+      "choices": [
+       "scheduled",
+       "completed",
+       "cancelled"
+      ],
+      "transitions": {
+       "scheduled": [
+        "completed",
+        "cancelled"
+       ]
+      }
+     }
+    ],
+    "write_roles": [
+     "front_desk"
+    ],
+    "realtime": true,
+    "sample_rows": [
+     {
+      "class_type_id": 1,
+      "coach_id": 1,
+      "room": "Studio A",
+      "starts_at": "2026-10-26T07:00:00",
+      "capacity": 12,
+      "booked_count": 0,
+      "waiting_count": 0,
+      "status": "scheduled"
+     },
+     {
+      "class_type_id": 2,
+      "coach_id": 4,
+      "room": "Studio B",
+      "starts_at": "2026-10-26T18:00:00",
+      "capacity": 8,
+      "booked_count": 0,
+      "waiting_count": 0,
+      "status": "scheduled"
+     },
+     {
+      "class_type_id": 3,
+      "coach_id": 3,
+      "room": "Bike room",
+      "starts_at": "2026-10-27T18:30:00",
+      "capacity": 16,
+      "booked_count": 0,
+      "waiting_count": 0,
+      "status": "scheduled"
+     },
+     {
+      "class_type_id": 4,
+      "coach_id": 2,
+      "room": "Studio B",
+      "starts_at": "2026-10-28T19:00:00",
+      "capacity": 10,
+      "booked_count": 0,
+      "waiting_count": 0,
+      "status": "scheduled"
+     },
+     {
+      "class_type_id": 5,
+      "coach_id": 1,
+      "room": "Studio A",
+      "starts_at": "2026-10-29T20:00:00",
+      "capacity": 14,
+      "booked_count": 0,
+      "waiting_count": 0,
+      "status": "scheduled"
+     }
+    ]
+   },
+   {
+    "name": "Member",
+    "fields": [
+     {
+      "name": "full_name"
+     },
+     {
+      "name": "email",
+      "unique": true
+     },
+     {
+      "name": "phone"
+     },
+     {
+      "name": "credits",
+      "type": "int",
+      "min": 0
+     }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "front_desk"
+    ],
+    "sample_rows": [
+     {
+      "full_name": "Asha Verma",
+      "email": "asha@example.com",
+      "phone": "+1-555-0201",
+      "credits": 8
+     },
+     {
+      "full_name": "Daniel Okafor",
+      "email": "daniel@example.com",
+      "phone": "+1-555-0202",
+      "credits": 3
+     },
+     {
+      "full_name": "Mei Tanaka",
+      "email": "mei@example.com",
+      "phone": "+1-555-0203",
+      "credits": 12
+     },
+     {
+      "full_name": "Lucas Romero",
+      "email": "lucas@example.com",
+      "phone": "+1-555-0204",
+      "credits": 1
+     },
+     {
+      "full_name": "Priya Nair",
+      "email": "priya@example.com",
+      "phone": "+1-555-0205",
+      "credits": 5
+     }
+    ]
+   },
+   {
+    "name": "Booking",
+    "fields": [
+     {
+      "name": "class_session_id",
+      "type": "int",
+      "references": "ClassSession"
+     },
+     {
+      "name": "member_id",
+      "type": "int",
+      "references": "Member"
+     },
+     {
+      "name": "status",
+      "choices": [
+       "confirmed",
+       "waiting",
+       "attended",
+       "no_show",
+       "cancelled"
+      ],
+      "transitions": {
+       "confirmed": [
+        "attended",
+        "no_show",
+        "cancelled"
+       ],
+       "waiting": [
+        "confirmed",
+        "cancelled"
+       ]
+      }
+     }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "front_desk"
+    ],
+    "realtime": true,
+    "sample_rows": [
+     {
+      "class_session_id": 1,
+      "member_id": 1,
+      "status": "confirmed"
+     },
+     {
+      "class_session_id": 2,
+      "member_id": 2,
+      "status": "confirmed"
+     },
+     {
+      "class_session_id": 3,
+      "member_id": 3,
+      "status": "confirmed"
+     },
+     {
+      "class_session_id": 4,
+      "member_id": 4,
+      "status": "confirmed"
+     },
+     {
+      "class_session_id": 5,
+      "member_id": 5,
+      "status": "confirmed"
+     }
+    ]
+   },
+   {
+    "name": "CreditPurchase",
+    "fields": [
+     {
+      "name": "member_id",
+      "type": "int",
+      "references": "Member"
+     },
+     {
+      "name": "credits",
+      "type": "int",
+      "min": 1
+     },
+     {
+      "name": "amount",
+      "type": "decimal",
+      "min": 0
+     },
+     {
+      "name": "bought_on",
+      "type": "date"
+     }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "front_desk"
+    ],
+    "sample_rows": [
+     {
+      "member_id": 1,
+      "credits": 10,
+      "amount": 130,
+      "bought_on": "2026-10-01"
+     },
+     {
+      "member_id": 2,
+      "credits": 5,
+      "amount": 65,
+      "bought_on": "2026-10-04"
+     },
+     {
+      "member_id": 3,
+      "credits": 20,
+      "amount": 260,
+      "bought_on": "2026-10-07"
+     },
+     {
+      "member_id": 5,
+      "credits": 5,
+      "amount": 65,
+      "bought_on": "2026-10-09"
+     }
+    ]
+   }
+  ],
+  "actions": [
+   {
+    "name": "book",
+    "entity": "ClassSession",
+    "path": "/{item_id}/book",
+    "kind": "flow",
+    "description": "Book a place, or join the waiting list when it is full.",
+    "rules": [
+     "409 if the class is over or cancelled",
+     "409 if you already booked it",
+     "409 without a credit",
+     "Takes one credit for a place; waiting is free"
+    ],
+    "roles": [
+     "member",
+     "front_desk"
+    ],
+    "inputs": [
+     {
+      "name": "member_id",
+      "type": "int",
+      "references": "Member"
+     }
+    ],
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "status",
+      "op": "==",
+      "value": "scheduled",
+      "error": "this class is over or cancelled"
+     },
+     {
+      "do": "check",
+      "on": "",
+      "field": "starts_at",
+      "op": ">",
+      "value": "=now",
+      "error": "this class has already started"
+     },
+     {
+      "do": "count",
+      "entity": "Booking",
+      "where": {
+       "class_session_id": "=id",
+       "member_id": "=input.member_id",
+       "status": [
+        "confirmed",
+        "waiting"
+       ]
+      },
+      "op": "==",
+      "value": 0,
+      "error": "already booked"
+     },
+     {
+      "do": "check",
+      "on": "input.member_id",
+      "field": "credits",
+      "op": ">",
+      "value": 0,
+      "error": "no credits left: buy some at the front desk"
+     },
+     {
+      "do": "if",
+      "on": "",
+      "field": "booked_count",
+      "op": "<",
+      "value": "=capacity",
+      "steps": [
+       {
+        "do": "adjust",
+        "on": "",
+        "field": "booked_count",
+        "op": "+",
+        "value": 1,
+        "error": ""
+       },
+       {
+        "do": "adjust",
+        "on": "input.member_id",
+        "field": "credits",
+        "op": "-",
+        "value": 1,
+        "error": ""
+       },
+       {
+        "do": "create",
+        "entity": "Booking",
+        "values": {
+         "class_session_id": "=id",
+         "member_id": "=input.member_id",
+         "status": "confirmed",
+         "owner_id": "=input.member_id.owner_id"
+        }
+       }
+      ],
+      "otherwise": [
+       {
+        "do": "adjust",
+        "on": "",
+        "field": "waiting_count",
+        "op": "+",
+        "value": 1,
+        "error": ""
+       },
+       {
+        "do": "create",
+        "entity": "Booking",
+        "values": {
+         "class_session_id": "=id",
+         "member_id": "=input.member_id",
+         "status": "waiting",
+         "owner_id": "=input.member_id.owner_id"
+        }
+       }
+      ]
+     }
+    ],
+    "available_when": {
+     "status": [
+      "scheduled"
+     ]
+    }
+   },
+   {
+    "name": "cancel_booking",
+    "entity": "Booking",
+    "path": "/{item_id}/cancel-booking",
+    "kind": "flow",
+    "description": "Give the place back.",
+    "rules": [
+     "Returns the credit",
+     "The first person waiting gets the place"
+    ],
+    "roles": [
+     "member",
+     "front_desk"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "if",
+      "on": "",
+      "field": "status",
+      "op": "==",
+      "value": "waiting",
+      "steps": [
+       {
+        "do": "adjust",
+        "on": "class_session_id",
+        "field": "waiting_count",
+        "op": "-",
+        "value": 1,
+        "error": ""
+       },
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "cancelled"
+       }
+      ],
+      "otherwise": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "cancelled"
+       },
+       {
+        "do": "adjust",
+        "on": "member_id",
+        "field": "credits",
+        "op": "+",
+        "value": 1,
+        "error": ""
+       },
+       {
+        "do": "adjust",
+        "on": "class_session_id",
+        "field": "booked_count",
+        "op": "-",
+        "value": 1,
+        "error": ""
+       },
+       {
+        "do": "each",
+        "entity": "Booking",
+        "where": {
+         "class_session_id": "=class_session_id",
+         "status": "waiting"
+        },
+        "steps": [
+         {
+          "do": "set",
+          "on": "",
+          "field": "status",
+          "value": "confirmed"
+         },
+         {
+          "do": "adjust",
+          "on": "member_id",
+          "field": "credits",
+          "op": "-",
+          "value": 1,
+          "error": ""
+         },
+         {
+          "do": "adjust",
+          "on": "class_session_id",
+          "field": "booked_count",
+          "op": "+",
+          "value": 1,
+          "error": ""
+         },
+         {
+          "do": "adjust",
+          "on": "class_session_id",
+          "field": "waiting_count",
+          "op": "-",
+          "value": 1,
+          "error": ""
+         }
+        ],
+        "limit": 1
+       }
+      ]
+     }
+    ],
+    "available_when": {
+     "status": [
+      "confirmed",
+      "waiting"
+     ]
+    }
+   },
+   {
+    "name": "check_in",
+    "entity": "Booking",
+    "path": "/{item_id}/check-in",
+    "kind": "transition",
+    "field": "status",
+    "target": "attended",
+    "roles": [
+     "coach",
+     "front_desk"
+    ],
+    "description": "The member is here.",
+    "rules": []
+   },
+   {
+    "name": "finish",
+    "entity": "ClassSession",
+    "path": "/{item_id}/finish",
+    "kind": "flow",
+    "description": "The class is over.",
+    "rules": [
+     "Everyone who was not checked in becomes a no-show"
+    ],
+    "roles": [
+     "coach",
+     "front_desk"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "completed"
+     },
+     {
+      "do": "each",
+      "entity": "Booking",
+      "where": {
+       "class_session_id": "=id",
+       "status": "confirmed"
+      },
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "no_show"
+       }
+      ],
+      "limit": 0
+     },
+     {
+      "do": "each",
+      "entity": "Booking",
+      "where": {
+       "class_session_id": "=id",
+       "status": "waiting"
+      },
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "cancelled"
+       }
+      ],
+      "limit": 0
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "waiting_count",
+      "value": 0
+     }
+    ]
+   },
+   {
+    "name": "cancel_class",
+    "entity": "ClassSession",
+    "path": "/{item_id}/cancel-class",
+    "kind": "flow",
+    "description": "The class does not take place.",
+    "rules": [
+     "Cancels every booking and returns the credits"
+    ],
+    "roles": [
+     "front_desk"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "cancelled"
+     },
+     {
+      "do": "each",
+      "entity": "Booking",
+      "where": {
+       "class_session_id": "=id",
+       "status": "confirmed"
+      },
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "cancelled"
+       },
+       {
+        "do": "adjust",
+        "on": "member_id",
+        "field": "credits",
+        "op": "+",
+        "value": 1,
+        "error": ""
+       }
+      ],
+      "limit": 0
+     },
+     {
+      "do": "each",
+      "entity": "Booking",
+      "where": {
+       "class_session_id": "=id",
+       "status": "waiting"
+      },
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "cancelled"
+       }
+      ],
+      "limit": 0
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "booked_count",
+      "value": 0
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "waiting_count",
+      "value": 0
+     }
+    ]
+   },
+   {
+    "name": "sell_credits",
+    "entity": "Member",
+    "path": "/{item_id}/sell-credits",
+    "kind": "flow",
+    "description": "Sell a pack of credits.",
+    "rules": [
+     "13.00 per credit"
+    ],
+    "roles": [
+     "front_desk"
+    ],
+    "inputs": [
+     {
+      "name": "credits",
+      "type": "int",
+      "min": 1,
+      "max": 50
+     }
+    ],
+    "steps": [
+     {
+      "do": "adjust",
+      "on": "",
+      "field": "credits",
+      "op": "+",
+      "value": "=input.credits",
+      "error": ""
+     },
+     {
+      "do": "create",
+      "entity": "CreditPurchase",
+      "values": {
+       "member_id": "=id",
+       "credits": "=input.credits",
+       "amount": "=input.credits*13",
+       "bought_on": "=today",
+       "owner_id": "=owner_id"
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

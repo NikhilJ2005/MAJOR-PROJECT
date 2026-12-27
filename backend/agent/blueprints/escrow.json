@@ -1,6 +1,7 @@
 {
  "id": "escrow",
  "title": "Freelance escrow marketplace",
+ "icon": "🤝",
  "keywords": [
   "freelance",
   "escrow",
@@ -11,11 +12,16 @@
   "gig",
   "payout"
  ],
- "summary": "Clients post jobs, freelancers bid, milestones are funded into escrow and released; wallets and disputes.",
- "prompt": "A freelance marketplace with escrow: clients post jobs, freelancers bid, accepted work is split into milestones funded into escrow, released on approval, with wallets, deposits, withdrawals and disputes.",
+ "summary": "Money is held safely until the work is approved, and every cent is on the ledger.",
+ "prompt": "A freelance marketplace with escrow: clients post jobs and freelancers bid once per job. Accepting a bid rejects the others and creates the first milestone. Funding a milestone moves money from the client’s wallet into escrow, and approving the work pays the freelancer. Disputes are settled by an admin for either side. Everyone sees only their own wallet and transactions.",
+ "highlights": [
+  "Funds stay in escrow until the client approves the work",
+  "Accepting one bid rejects all the others",
+  "Every payment writes both sides to the ledger"
+ ],
  "spec": {
   "project_name": "freelance_escrow",
-  "description": "Freelance marketplace with wallets, escrow milestones and disputes.",
+  "description": "Hire with confidence: the money is safe until the work is done.",
   "auth": true,
   "features": [
    "audit_log",
@@ -23,20 +29,22 @@
   ],
   "roles": [
    {
-    "name": "client"
+    "name": "client",
+    "description": "posts and pays for work"
    },
    {
-    "name": "freelancer"
+    "name": "freelancer",
+    "description": "bids and delivers"
    },
    {
     "name": "dispute_admin",
-    "self_signup": false
+    "self_signup": false,
+    "description": "settles disputes"
    }
   ],
   "entities": [
    {
     "name": "Wallet",
-    "write_access": "owner",
     "fields": [
      {
       "name": "label"
@@ -60,48 +68,51 @@
       "min": 0
      }
     ],
+    "write_access": "owner",
     "sample_rows": [
      {
       "label": "Acme Studio",
       "currency": "USD",
-      "available_balance": 5200,
-      "escrow_balance": 1800
-     },
-     {
-      "label": "Nova Apps",
-      "currency": "EUR",
-      "available_balance": 2400,
-      "escrow_balance": 600
+      "available_balance": 8200,
+      "escrow_balance": 2800
      },
      {
       "label": "Riya Designs",
-      "currency": "INR",
-      "available_balance": 86000,
+      "currency": "USD",
+      "available_balance": 1640,
+      "escrow_balance": 0
+     },
+     {
+      "label": "Nova Apps",
+      "currency": "USD",
+      "available_balance": 5400,
+      "escrow_balance": 3300
+     },
+     {
+      "label": "Sam Codes",
+      "currency": "USD",
+      "available_balance": 2310,
       "escrow_balance": 0
      },
      {
       "label": "Kite Labs",
       "currency": "USD",
-      "available_balance": 950,
-      "escrow_balance": 3000
+      "available_balance": 9500,
+      "escrow_balance": 1500
      },
      {
-      "label": "Tax reserve",
+      "label": "Pixel & Co.",
       "currency": "USD",
-      "available_balance": 1320,
+      "available_balance": 870,
       "escrow_balance": 0
      }
     ]
    },
    {
     "name": "Job",
-    "write_roles": [
-     "client"
-    ],
     "fields": [
      {
-      "name": "title",
-      "index": true
+      "name": "title"
      },
      {
       "name": "description",
@@ -123,6 +134,17 @@
       ]
      },
      {
+      "name": "client_wallet_id",
+      "type": "int",
+      "references": "Wallet"
+     },
+     {
+      "name": "freelancer_wallet_id",
+      "type": "int",
+      "references": "Wallet",
+      "required": false
+     },
+     {
       "name": "status",
       "choices": [
        "open",
@@ -142,103 +164,132 @@
       }
      }
     ],
+    "write_roles": [
+     "client"
+    ],
     "sample_rows": [
      {
       "title": "Shopify store redesign",
       "description": "Refresh the theme and checkout.",
       "budget": 2400,
       "category": "web",
-      "status": "in_progress"
+      "status": "in_progress",
+      "client_wallet_id": 1,
+      "freelancer_wallet_id": 2
      },
      {
       "title": "iOS habit tracker MVP",
       "description": "SwiftUI app with streaks.",
       "budget": 6000,
       "category": "mobile",
-      "status": "open"
+      "status": "open",
+      "client_wallet_id": 3,
+      "freelancer_wallet_id": null
      },
      {
       "title": "Brand identity for a cafe",
       "description": "Logo, palette, menu.",
       "budget": 900,
       "category": "design",
-      "status": "completed"
+      "status": "completed",
+      "client_wallet_id": 5,
+      "freelancer_wallet_id": 6
      },
      {
       "title": "Sales dashboard in Metabase",
       "description": "Connect Postgres, 6 charts.",
       "budget": 1500,
       "category": "data",
-      "status": "open"
+      "status": "open",
+      "client_wallet_id": 1,
+      "freelancer_wallet_id": null
      },
      {
       "title": "Technical blog series",
       "description": "Four posts on Kubernetes.",
       "budget": 800,
       "category": "writing",
-      "status": "cancelled"
+      "status": "cancelled",
+      "client_wallet_id": 3,
+      "freelancer_wallet_id": null
      },
      {
       "title": "Booking site for a yoga studio",
       "description": "Class calendar with online payment.",
       "budget": 3200,
       "category": "web",
-      "status": "in_progress"
+      "status": "in_progress",
+      "client_wallet_id": 5,
+      "freelancer_wallet_id": 6
      },
      {
       "title": "Android app performance audit",
       "description": "Cut the cold start below 2 seconds.",
       "budget": 1800,
       "category": "mobile",
-      "status": "completed"
+      "status": "completed",
+      "client_wallet_id": 1,
+      "freelancer_wallet_id": 2
      },
      {
       "title": "Pitch deck design",
       "description": "15 slides for a seed round.",
       "budget": 700,
       "category": "design",
-      "status": "open"
+      "status": "open",
+      "client_wallet_id": 3,
+      "freelancer_wallet_id": null
      },
      {
       "title": "Customer churn model",
       "description": "Notebook, report and a scoring script.",
       "budget": 4200,
       "category": "data",
-      "status": "in_progress"
+      "status": "in_progress",
+      "client_wallet_id": 5,
+      "freelancer_wallet_id": 6
      },
      {
       "title": "Product pages for a skincare shop",
       "description": "20 descriptions, 150 words each.",
       "budget": 600,
       "category": "writing",
-      "status": "completed"
+      "status": "completed",
+      "client_wallet_id": 1,
+      "freelancer_wallet_id": 2
      },
      {
       "title": "Internal tool for invoices",
       "description": "React admin with PDF export.",
       "budget": 5200,
       "category": "web",
-      "status": "open"
+      "status": "open",
+      "client_wallet_id": 3,
+      "freelancer_wallet_id": null
      },
      {
       "title": "Restaurant menu app",
       "description": "QR menu with allergens in 3 languages.",
       "budget": 2800,
       "category": "mobile",
-      "status": "in_progress"
+      "status": "in_progress",
+      "client_wallet_id": 5,
+      "freelancer_wallet_id": 6
      }
     ]
    },
    {
     "name": "Bid",
-    "write_roles": [
-     "freelancer"
-    ],
     "fields": [
      {
       "name": "job_id",
-      "references": "Job",
-      "on_delete": "cascade"
+      "type": "int",
+      "references": "Job"
+     },
+     {
+      "name": "wallet_id",
+      "type": "int",
+      "references": "Wallet"
      },
      {
       "name": "amount",
@@ -272,82 +323,93 @@
       }
      }
     ],
+    "write_access": "any_user",
+    "write_roles": [
+     "freelancer"
+    ],
+    "realtime": true,
     "sample_rows": [
      {
       "job_id": 1,
       "amount": 2200,
       "days": 14,
       "cover_letter": "I have shipped 30+ Shopify stores.",
-      "status": "accepted"
+      "status": "accepted",
+      "wallet_id": 2
      },
      {
       "job_id": 2,
       "amount": 5800,
       "days": 45,
       "cover_letter": "SwiftUI specialist, see my App Store apps.",
-      "status": "pending"
+      "status": "pending",
+      "wallet_id": 6
      },
      {
       "job_id": 2,
       "amount": 6500,
       "days": 30,
       "cover_letter": "Team of two, faster delivery.",
-      "status": "pending"
+      "status": "pending",
+      "wallet_id": 2
      },
      {
       "job_id": 4,
       "amount": 1400,
       "days": 10,
       "cover_letter": "Metabase and dbt every day.",
-      "status": "pending"
+      "status": "pending",
+      "wallet_id": 4
      },
      {
       "job_id": 3,
       "amount": 850,
       "days": 7,
       "cover_letter": "Branding for 12 cafes so far.",
-      "status": "accepted"
+      "status": "accepted",
+      "wallet_id": 6
      },
      {
       "job_id": 6,
       "amount": 3000,
       "days": 21,
       "cover_letter": "I built the booking system of two gyms.",
-      "status": "accepted"
+      "status": "accepted",
+      "wallet_id": 6
      },
      {
       "job_id": 8,
       "amount": 650,
       "days": 5,
       "cover_letter": "Former agency designer, 40 decks last year.",
-      "status": "pending"
+      "status": "pending",
+      "wallet_id": 4
      },
      {
       "job_id": 9,
       "amount": 4000,
       "days": 25,
       "cover_letter": "Data scientist, churn models for two telcos.",
-      "status": "accepted"
+      "status": "accepted",
+      "wallet_id": 6
      },
      {
       "job_id": 11,
       "amount": 5000,
       "days": 35,
       "cover_letter": "I can start on Monday and demo every Friday.",
-      "status": "pending"
+      "status": "pending",
+      "wallet_id": 2
      }
     ]
    },
    {
     "name": "Milestone",
-    "write_roles": [
-     "client"
-    ],
     "fields": [
      {
       "name": "job_id",
-      "references": "Job",
-      "on_delete": "cascade"
+      "type": "int",
+      "references": "Job"
      },
      {
       "name": "title"
@@ -355,7 +417,7 @@
      {
       "name": "amount",
       "type": "decimal",
-      "min": 0
+      "min": 1
      },
      {
       "name": "due_on",
@@ -367,9 +429,9 @@
        "draft",
        "funded",
        "submitted",
-       "approved",
+       "released",
        "disputed",
-       "released"
+       "refunded"
       ],
       "transitions": {
        "draft": [
@@ -380,19 +442,20 @@
         "disputed"
        ],
        "submitted": [
-        "approved",
+        "released",
         "disputed"
        ],
-       "approved": [
-        "released"
-       ],
        "disputed": [
-        "approved",
-        "funded"
+        "released",
+        "refunded"
        ]
       }
      }
     ],
+    "write_roles": [
+     "client"
+    ],
+    "realtime": true,
     "sample_rows": [
      {
       "job_id": 1,
@@ -420,7 +483,7 @@
       "title": "Menu design",
       "amount": 350,
       "due_on": "2026-10-20",
-      "state": "approved"
+      "state": "released"
      },
      {
       "job_id": 2,
@@ -462,7 +525,7 @@
       "title": "Data cleaning notebook",
       "amount": 1300,
       "due_on": "2026-11-05",
-      "state": "approved"
+      "state": "released"
      },
      {
       "job_id": 9,
@@ -506,8 +569,8 @@
     "fields": [
      {
       "name": "milestone_id",
-      "references": "Milestone",
-      "on_delete": "cascade"
+      "type": "int",
+      "references": "Milestone"
      },
      {
       "name": "reason",
@@ -517,30 +580,24 @@
       "name": "status",
       "choices": [
        "open",
-       "under_review",
        "resolved_client",
        "resolved_freelancer"
       ],
       "transitions": {
        "open": [
-        "under_review"
-       ],
-       "under_review": [
         "resolved_client",
         "resolved_freelancer"
        ]
       }
      }
     ],
+    "write_roles": [
+     "dispute_admin"
+    ],
     "sample_rows": [
      {
       "milestone_id": 11,
-      "reason": "The report leaves out the model's error rate.",
-      "status": "under_review"
-     },
-     {
-      "milestone_id": 2,
-      "reason": "Deadline moved without notice.",
+      "reason": "The report leaves out the model’s error rate.",
       "status": "open"
      },
      {
@@ -551,7 +608,121 @@
      {
       "milestone_id": 8,
       "reason": "Report delivered a week late.",
-      "status": "resolved_client"
+      "status": "resolved_freelancer"
+     }
+    ]
+   },
+   {
+    "name": "Transaction",
+    "fields": [
+     {
+      "name": "wallet_id",
+      "type": "int",
+      "references": "Wallet"
+     },
+     {
+      "name": "kind",
+      "choices": [
+       "deposit",
+       "withdrawal",
+       "escrow_in",
+       "payment_out",
+       "payment_in",
+       "refund"
+      ]
+     },
+     {
+      "name": "amount",
+      "type": "decimal",
+      "min": 0
+     },
+     {
+      "name": "made_on",
+      "type": "date"
+     }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "dispute_admin"
+    ],
+    "sample_rows": [
+     {
+      "wallet_id": 1,
+      "kind": "deposit",
+      "amount": 11000,
+      "made_on": "2026-10-01"
+     },
+     {
+      "wallet_id": 1,
+      "kind": "escrow_in",
+      "amount": 1000,
+      "made_on": "2026-10-03"
+     },
+     {
+      "wallet_id": 1,
+      "kind": "escrow_in",
+      "amount": 1800,
+      "made_on": "2026-10-04"
+     },
+     {
+      "wallet_id": 2,
+      "kind": "payment_in",
+      "amount": 1000,
+      "made_on": "2026-10-05"
+     },
+     {
+      "wallet_id": 2,
+      "kind": "payment_in",
+      "amount": 640,
+      "made_on": "2026-10-05"
+     },
+     {
+      "wallet_id": 3,
+      "kind": "deposit",
+      "amount": 8700,
+      "made_on": "2026-10-06"
+     },
+     {
+      "wallet_id": 3,
+      "kind": "escrow_in",
+      "amount": 1300,
+      "made_on": "2026-10-06"
+     },
+     {
+      "wallet_id": 3,
+      "kind": "escrow_in",
+      "amount": 2000,
+      "made_on": "2026-10-07"
+     },
+     {
+      "wallet_id": 4,
+      "kind": "payment_in",
+      "amount": 2610,
+      "made_on": "2026-10-08"
+     },
+     {
+      "wallet_id": 4,
+      "kind": "withdrawal",
+      "amount": 300,
+      "made_on": "2026-10-08"
+     },
+     {
+      "wallet_id": 5,
+      "kind": "deposit",
+      "amount": 11000,
+      "made_on": "2026-10-09"
+     },
+     {
+      "wallet_id": 5,
+      "kind": "escrow_in",
+      "amount": 1500,
+      "made_on": "2026-10-09"
+     },
+     {
+      "wallet_id": 6,
+      "kind": "payment_in",
+      "amount": 870,
+      "made_on": "2026-10-11"
      }
     ]
    }
@@ -561,265 +732,597 @@
     "name": "deposit",
     "entity": "Wallet",
     "path": "/{item_id}/deposit",
-    "kind": "adjust",
-    "description": "Add money to the wallet.",
+    "kind": "flow",
+    "description": "Add money.",
     "rules": [],
     "roles": [],
-    "inputs": [],
-    "direction": "add",
-    "field": "available_balance"
+    "inputs": [
+     {
+      "name": "amount",
+      "type": "decimal",
+      "min": 0.01
+     }
+    ],
+    "steps": [
+     {
+      "do": "adjust",
+      "on": "",
+      "field": "available_balance",
+      "op": "+",
+      "value": "=input.amount",
+      "error": ""
+     },
+     {
+      "do": "create",
+      "entity": "Transaction",
+      "values": {
+       "wallet_id": "=id",
+       "kind": "deposit",
+       "amount": "=input.amount",
+       "made_on": "=today",
+       "owner_id": "=owner_id"
+      }
+     }
+    ]
    },
    {
     "name": "withdraw",
     "entity": "Wallet",
     "path": "/{item_id}/withdraw",
-    "kind": "adjust",
+    "kind": "flow",
     "description": "Take money out.",
     "rules": [
      "409 if the available balance is too low"
     ],
     "roles": [],
-    "inputs": [],
-    "direction": "subtract",
-    "field": "available_balance"
+    "inputs": [
+     {
+      "name": "amount",
+      "type": "decimal",
+      "min": 0.01
+     }
+    ],
+    "steps": [
+     {
+      "do": "adjust",
+      "on": "",
+      "field": "available_balance",
+      "op": "-",
+      "value": "=input.amount",
+      "error": ""
+     },
+     {
+      "do": "create",
+      "entity": "Transaction",
+      "values": {
+       "wallet_id": "=id",
+       "kind": "withdrawal",
+       "amount": "=input.amount",
+       "made_on": "=today",
+       "owner_id": "=owner_id"
+      }
+     }
+    ]
    },
    {
-    "name": "lock_escrow",
-    "entity": "Wallet",
-    "path": "/{item_id}/lock-escrow",
-    "kind": "move",
-    "description": "Fund a milestone: money moves into escrow.",
+    "name": "bid",
+    "entity": "Job",
+    "path": "/{item_id}/bid",
+    "kind": "flow",
+    "description": "Offer to do this job.",
     "rules": [
-     "409 if the available balance is too low"
+     "409 if the job is not open",
+     "409 if you already have a bid on it"
     ],
-    "roles": [],
-    "inputs": [],
-    "direction": "add",
-    "field": "available_balance",
-    "target": "escrow_balance"
-   },
-   {
-    "name": "release_escrow",
-    "entity": "Wallet",
-    "path": "/{item_id}/release-escrow",
-    "kind": "move",
-    "description": "Money comes back out of escrow.",
-    "rules": [
-     "409 if escrow holds less than the amount"
-    ],
-    "roles": [],
-    "inputs": [],
-    "direction": "add",
-    "field": "escrow_balance",
-    "target": "available_balance"
-   },
-   {
-    "name": "start",
-    "entity": "Job",
-    "path": "/{item_id}/start",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
     "roles": [
-     "client"
+     "freelancer"
     ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "in_progress"
-   },
-   {
-    "name": "complete",
-    "entity": "Job",
-    "path": "/{item_id}/complete",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [
-     "client"
+    "inputs": [
+     {
+      "name": "wallet_id",
+      "type": "int",
+      "references": "Wallet"
+     },
+     {
+      "name": "amount",
+      "type": "decimal",
+      "min": 1
+     },
+     {
+      "name": "days",
+      "type": "int",
+      "min": 1,
+      "max": 365
+     },
+     {
+      "name": "cover_letter",
+      "type": "text"
+     }
     ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "completed"
-   },
-   {
-    "name": "cancel",
-    "entity": "Job",
-    "path": "/{item_id}/cancel",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [
-     "client"
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "status",
+      "op": "==",
+      "value": "open",
+      "error": "this job is not open any more"
+     },
+     {
+      "do": "count",
+      "entity": "Bid",
+      "where": {
+       "job_id": "=id",
+       "wallet_id": "=input.wallet_id",
+       "status": "pending"
+      },
+      "op": "==",
+      "value": 0,
+      "error": "you already have a bid on this job"
+     },
+     {
+      "do": "create",
+      "entity": "Bid",
+      "values": {
+       "job_id": "=id",
+       "wallet_id": "=input.wallet_id",
+       "amount": "=input.amount",
+       "days": "=input.days",
+       "cover_letter": "=input.cover_letter"
+      }
+     }
     ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "cancelled"
+    "available_when": {
+     "status": [
+      "open"
+     ]
+    }
    },
    {
     "name": "accept",
     "entity": "Bid",
     "path": "/{item_id}/accept",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
+    "kind": "flow",
+    "description": "Hire this freelancer.",
+    "rules": [
+     "403 unless it is your job",
+     "Rejects the other bids, starts the job and drafts the first milestone"
+    ],
     "roles": [
      "client"
     ],
     "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "accepted"
-   },
-   {
-    "name": "reject",
-    "entity": "Bid",
-    "path": "/{item_id}/reject",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [
-     "client"
-    ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "rejected"
+    "steps": [
+     {
+      "do": "own",
+      "on": "job_id.client_wallet_id",
+      "error": "only the client who posted the job may do this"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "accepted"
+     },
+     {
+      "do": "set",
+      "on": "job_id",
+      "field": "status",
+      "value": "in_progress"
+     },
+     {
+      "do": "set",
+      "on": "job_id",
+      "field": "freelancer_wallet_id",
+      "value": "=wallet_id"
+     },
+     {
+      "do": "each",
+      "entity": "Bid",
+      "where": {
+       "job_id": "=job_id",
+       "status": "pending"
+      },
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "rejected"
+       }
+      ],
+      "limit": 0
+     },
+     {
+      "do": "create",
+      "entity": "Milestone",
+      "values": {
+       "job_id": "=job_id",
+       "title": "Full delivery",
+       "amount": "=amount",
+       "due_on": "=today+14"
+      }
+     }
+    ]
    },
    {
     "name": "withdraw_bid",
     "entity": "Bid",
     "path": "/{item_id}/withdraw-bid",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
+    "kind": "flow",
+    "description": "Take the bid back.",
+    "rules": [
+     "403 unless it is your bid"
+    ],
     "roles": [
      "freelancer"
     ],
     "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "withdrawn"
+    "steps": [
+     {
+      "do": "own",
+      "on": "wallet_id",
+      "error": "this is not your bid"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "withdrawn"
+     }
+    ]
    },
    {
     "name": "fund",
     "entity": "Milestone",
     "path": "/{item_id}/fund",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
+    "kind": "flow",
+    "description": "Put the money into escrow.",
+    "rules": [
+     "403 unless it is your job",
+     "409 if your balance is too low"
+    ],
     "roles": [
      "client"
     ],
     "inputs": [],
-    "direction": "add",
-    "field": "state",
-    "target": "funded"
+    "steps": [
+     {
+      "do": "own",
+      "on": "job_id.client_wallet_id",
+      "error": "only the client who posted the job may do this"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "state",
+      "value": "funded"
+     },
+     {
+      "do": "adjust",
+      "on": "job_id.client_wallet_id",
+      "field": "available_balance",
+      "op": "-",
+      "value": "=this.amount",
+      "error": "your balance is too low: deposit money first"
+     },
+     {
+      "do": "adjust",
+      "on": "job_id.client_wallet_id",
+      "field": "escrow_balance",
+      "op": "+",
+      "value": "=this.amount",
+      "error": ""
+     },
+     {
+      "do": "create",
+      "entity": "Transaction",
+      "values": {
+       "wallet_id": "=job_id.client_wallet_id",
+       "kind": "escrow_in",
+       "amount": "=amount",
+       "made_on": "=today",
+       "owner_id": "=job_id.client_wallet_id.owner_id"
+      }
+     }
+    ]
    },
    {
     "name": "submit_work",
     "entity": "Milestone",
     "path": "/{item_id}/submit-work",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
+    "kind": "flow",
+    "description": "Deliver the work for approval.",
+    "rules": [
+     "403 unless you were hired"
+    ],
     "roles": [
      "freelancer"
     ],
     "inputs": [],
-    "direction": "add",
-    "field": "state",
-    "target": "submitted"
+    "steps": [
+     {
+      "do": "own",
+      "on": "job_id.freelancer_wallet_id",
+      "error": "only the freelancer who was hired may do this"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "state",
+      "value": "submitted"
+     }
+    ]
    },
    {
     "name": "approve",
     "entity": "Milestone",
     "path": "/{item_id}/approve",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
+    "kind": "flow",
+    "description": "Accept the work and pay.",
+    "rules": [
+     "403 unless it is your job",
+     "Moves the money from escrow to the freelancer"
+    ],
     "roles": [
      "client"
     ],
     "inputs": [],
-    "direction": "add",
-    "field": "state",
-    "target": "approved"
+    "steps": [
+     {
+      "do": "own",
+      "on": "job_id.client_wallet_id",
+      "error": "only the client who posted the job may do this"
+     },
+     {
+      "do": "check",
+      "on": "",
+      "field": "state",
+      "op": "==",
+      "value": "submitted",
+      "error": "there is no delivered work to approve"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "state",
+      "value": "released"
+     },
+     {
+      "do": "adjust",
+      "on": "job_id.client_wallet_id",
+      "field": "escrow_balance",
+      "op": "-",
+      "value": "=this.amount",
+      "error": ""
+     },
+     {
+      "do": "adjust",
+      "on": "job_id.freelancer_wallet_id",
+      "field": "available_balance",
+      "op": "+",
+      "value": "=this.amount",
+      "error": ""
+     },
+     {
+      "do": "create",
+      "entity": "Transaction",
+      "values": {
+       "wallet_id": "=job_id.client_wallet_id",
+       "kind": "payment_out",
+       "amount": "=amount",
+       "made_on": "=today",
+       "owner_id": "=job_id.client_wallet_id.owner_id"
+      }
+     },
+     {
+      "do": "create",
+      "entity": "Transaction",
+      "values": {
+       "wallet_id": "=job_id.freelancer_wallet_id",
+       "kind": "payment_in",
+       "amount": "=amount",
+       "made_on": "=today",
+       "owner_id": "=job_id.freelancer_wallet_id.owner_id"
+      }
+     }
+    ],
+    "available_when": {
+     "state": [
+      "submitted"
+     ]
+    }
    },
    {
-    "name": "dispute",
+    "name": "open_dispute",
     "entity": "Milestone",
-    "path": "/{item_id}/dispute",
-    "kind": "transition",
-    "description": "",
+    "path": "/{item_id}/open-dispute",
+    "kind": "flow",
+    "description": "Ask an admin to decide.",
+    "rules": [
+     "403 unless it is your job",
+     "409 unless money is in escrow"
+    ],
+    "roles": [
+     "client",
+     "freelancer"
+    ],
+    "inputs": [
+     {
+      "name": "reason",
+      "type": "text"
+     }
+    ],
+    "steps": [
+     {
+      "do": "own",
+      "on": "job_id.client_wallet_id|job_id.freelancer_wallet_id",
+      "error": "only the two people working on this job may do this"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "state",
+      "value": "disputed"
+     },
+     {
+      "do": "create",
+      "entity": "Dispute",
+      "values": {
+       "milestone_id": "=id",
+       "reason": "=input.reason"
+      }
+     }
+    ]
+   },
+   {
+    "name": "decide_for_freelancer",
+    "entity": "Dispute",
+    "path": "/{item_id}/decide-for-freelancer",
+    "kind": "flow",
+    "description": "The work was fine: pay the freelancer.",
     "rules": [],
-    "roles": [],
+    "roles": [
+     "dispute_admin"
+    ],
     "inputs": [],
-    "direction": "add",
-    "field": "state",
-    "target": "disputed"
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "resolved_freelancer"
+     },
+     {
+      "do": "set",
+      "on": "milestone_id",
+      "field": "state",
+      "value": "released"
+     },
+     {
+      "do": "adjust",
+      "on": "milestone_id.job_id.client_wallet_id",
+      "field": "escrow_balance",
+      "op": "-",
+      "value": "=milestone_id.amount",
+      "error": ""
+     },
+     {
+      "do": "adjust",
+      "on": "milestone_id.job_id.freelancer_wallet_id",
+      "field": "available_balance",
+      "op": "+",
+      "value": "=milestone_id.amount",
+      "error": ""
+     },
+     {
+      "do": "create",
+      "entity": "Transaction",
+      "values": {
+       "wallet_id": "=milestone_id.job_id.freelancer_wallet_id",
+       "kind": "payment_in",
+       "amount": "=milestone_id.amount",
+       "made_on": "=today",
+       "owner_id": "=milestone_id.job_id.freelancer_wallet_id.owner_id"
+      }
+     }
+    ]
    },
    {
-    "name": "release",
-    "entity": "Milestone",
-    "path": "/{item_id}/release",
-    "kind": "transition",
-    "description": "",
+    "name": "decide_for_client",
+    "entity": "Dispute",
+    "path": "/{item_id}/decide-for-client",
+    "kind": "flow",
+    "description": "The work was not fine: refund the client.",
     "rules": [],
+    "roles": [
+     "dispute_admin"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "resolved_client"
+     },
+     {
+      "do": "set",
+      "on": "milestone_id",
+      "field": "state",
+      "value": "refunded"
+     },
+     {
+      "do": "adjust",
+      "on": "milestone_id.job_id.client_wallet_id",
+      "field": "escrow_balance",
+      "op": "-",
+      "value": "=milestone_id.amount",
+      "error": ""
+     },
+     {
+      "do": "adjust",
+      "on": "milestone_id.job_id.client_wallet_id",
+      "field": "available_balance",
+      "op": "+",
+      "value": "=milestone_id.amount",
+      "error": ""
+     },
+     {
+      "do": "create",
+      "entity": "Transaction",
+      "values": {
+       "wallet_id": "=milestone_id.job_id.client_wallet_id",
+       "kind": "refund",
+       "amount": "=milestone_id.amount",
+       "made_on": "=today",
+       "owner_id": "=milestone_id.job_id.client_wallet_id.owner_id"
+      }
+     }
+    ]
+   },
+   {
+    "name": "complete",
+    "entity": "Job",
+    "path": "/{item_id}/complete",
+    "kind": "flow",
+    "description": "Everything is delivered.",
+    "rules": [
+     "403 unless it is your job",
+     "409 while money is in escrow"
+    ],
     "roles": [
      "client"
     ],
     "inputs": [],
-    "direction": "add",
-    "field": "state",
-    "target": "released"
-   },
-   {
-    "name": "review",
-    "entity": "Dispute",
-    "path": "/{item_id}/review",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [
-     "dispute_admin"
-    ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "under_review"
-   },
-   {
-    "name": "resolve_for_client",
-    "entity": "Dispute",
-    "path": "/{item_id}/resolve-for-client",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [
-     "dispute_admin"
-    ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "resolved_client"
-   },
-   {
-    "name": "resolve_for_freelancer",
-    "entity": "Dispute",
-    "path": "/{item_id}/resolve-for-freelancer",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [
-     "dispute_admin"
-    ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "resolved_freelancer"
+    "steps": [
+     {
+      "do": "own",
+      "on": "client_wallet_id",
+      "error": "only the client who posted the job may do this"
+     },
+     {
+      "do": "count",
+      "entity": "Milestone",
+      "where": {
+       "job_id": "=id",
+       "state": [
+        "funded",
+        "submitted",
+        "disputed"
+       ]
+      },
+      "op": "==",
+      "value": 0,
+      "error": "money is still in escrow"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "completed"
+     }
+    ]
    }
   ]
  }

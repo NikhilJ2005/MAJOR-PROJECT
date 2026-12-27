@@ -19,6 +19,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from .codegen import filter_fields, search_field
+from .flows import flow_target
 from .state import ActionSpec, EntitySpec, ProjectSpec, pluralize
 
 CONFIG = "app/static/config.json"
@@ -77,7 +78,9 @@ _ICONS = {"user": "👤", "customer": "👤", "member": "👤", "patient": "🧑
           "recipe": "🍲", "team": "👥", "instructor": "🧑‍🏫", "teacher": "🧑‍🏫", "coach": "🧑‍🏫", "trainer": "🧑‍🏫", "student": "🎓",
           "class": "🏋️", "session": "🗓️", "equipment": "🔧", "asset": "🖥️", "department": "🏢", "company": "🏢",
           "contact": "👤", "client": "👤", "lead": "🎯", "deal": "🤝", "reply": "💬", "slot": "🕒", "property": "🏠",
-          "category": "🏷️", "tag": "🏷️", "warehouse": "🏬", "shipment": "🚚", "report": "📊", "profile": "👤", "match": "🏆", "player": "🎮", "note": "🗒️", "file": "📄", "account": "🏦"}
+          "category": "🏷️", "tag": "🏷️", "warehouse": "🏬", "shipment": "🚚", "report": "📊", "profile": "👤", "match": "🏆", "player": "🎮", "note": "🗒️", "file": "📄", "account": "🏦",
+          "purchase": "💳", "transaction": "💱", "escalation": "🚨", "article": "📰", "quote": "📄", "contract": "✒️",
+          "activity": "📞", "movement": "🔄", "reservation": "🔖"}
 
 
 def _icon(e: EntitySpec) -> str:
@@ -93,7 +96,7 @@ def _label(e: EntitySpec) -> str:
     return f"{head} {last[0]}{plural[1:]}".strip()
 
 
-_LABEL_NAMES = ("name", "title", "full_name", "display_name", "label", "code", "number", "reference", "email", "username")
+_LABEL_NAMES = ("name", "title", "full_name", "display_name", "subject", "label", "code", "number", "reference", "email", "username")
 
 
 def label_field(e: EntitySpec) -> str | None:
@@ -124,6 +127,10 @@ def action_when(a: ActionSpec, e: EntitySpec) -> dict[str, Any] | None:
             states = ([s for s, targets in field.transitions.items() if a.target in targets] if field.transitions
                       else [c for c in field.choices if c != a.target])
             return {"field": a.field, "states": states}
+    target = flow_target(a, e)
+    if target and not a.available_when:
+        machine = _machine(e)
+        return {"field": machine.name, "states": [s for s, nexts in machine.transitions.items() if target["state"] in nexts]}
     if a.available_when:
         name, states = next(iter(a.available_when.items()))
         return {"field": name, "states": states}
@@ -141,6 +148,8 @@ def moves_to(a: ActionSpec, e: EntitySpec) -> dict[str, str] | None:
     """
     if a.kind == "transition" and a.field and a.target:
         return {"field": a.field, "state": a.target}
+    if a.kind == "flow":
+        return flow_target(a, e)
     machine = _machine(e)
     if machine is None or a.kind != "custom" or "{item_id}" not in a.path:
         return None

@@ -8,76 +8,6 @@ type Draft = { what: string; roles: Role[]; things: string[]; rules: string; fea
 
 const EMPTY: Draft = { what: "", roles: [], things: [], rules: "", features: [] };
 
-// Starters: each is a complete, testable description the agents build well.
-const TEMPLATES: { title: string; blurb: string; draft: Draft }[] = [
-  {
-    title: "Freelance marketplace with escrow",
-    blurb: "Clients post projects, freelancers bid, money is held until work is approved.",
-    draft: {
-      what: "A freelance marketplace where clients post projects, freelancers bid, and payments are held in escrow per milestone.",
-      roles: [{ name: "client", signup: true }, { name: "freelancer", signup: true }, { name: "dispute admin", signup: false }],
-      things: ["Project (title, budget, status)", "Bid (amount, message)", "Milestone (title, amount, state)", "Wallet (balance)", "Ledger entry (amount, debit or credit)"],
-      rules: "Only clients create projects and milestones; only freelancers bid.\nA milestone goes draft → funded → submitted → approved, or disputed.\nFunding moves the amount from the client's wallet into escrow; it fails with 409 if the balance is too low.\nApproving releases escrow to the freelancer; every money movement writes two ledger entries.\nOnly a dispute admin resolves disputes.",
-      features: ["refresh_tokens", "account_lockout", "audit_log", "rate_limit"],
-    },
-  },
-  {
-    title: "Clinic appointments",
-    blurb: "Patients book doctors' free slots; no double booking.",
-    draft: {
-      what: "A clinic booking app where patients book appointments with doctors.",
-      roles: [{ name: "patient", signup: true }, { name: "doctor", signup: false }],
-      things: ["Doctor (name, specialty)", "Slot (start time, doctor)", "Appointment (slot, patient, status)"],
-      rules: "A slot can be booked once; booking a taken slot fails with 409.\nPatients cancel their own appointments up to 24 hours before.\nDoctors mark appointments as done or no-show.",
-      features: ["audit_log", "rate_limit"],
-    },
-  },
-  {
-    title: "Helpdesk",
-    blurb: "Customers open tickets, agents answer, SLAs tracked.",
-    draft: {
-      what: "A helpdesk where customers open support tickets and agents resolve them.",
-      roles: [{ name: "customer", signup: true }, { name: "agent", signup: false }],
-      things: ["Ticket (subject, description, priority, status)", "Reply (message)", "Tag (name)"],
-      rules: "Tickets go open → in progress → resolved → closed; a resolved ticket can be reopened.\nCustomers see only their own tickets.\nOnly agents assign tickets and change priority.",
-      features: ["audit_log"],
-    },
-  },
-  {
-    title: "Inventory and orders",
-    blurb: "Stock per warehouse, orders that reserve stock.",
-    draft: {
-      what: "An inventory system for a small shop with warehouses, products and customer orders.",
-      roles: [{ name: "customer", signup: true }, { name: "staff", signup: false }],
-      things: ["Warehouse (name)", "Product (name, price, stock)", "Order (status)", "Order item (product, quantity)"],
-      rules: "Placing an order reserves stock; it fails with 409 if stock is too low.\nCancelling an order puts the stock back.\nOnly staff change prices and stock.",
-      features: ["rate_limit"],
-    },
-  },
-  {
-    title: "CRM",
-    blurb: "Companies, contacts and a deal pipeline.",
-    draft: {
-      what: "A CRM for a sales team: companies, contacts and deals moving through a pipeline.",
-      roles: [{ name: "sales rep", signup: true }, { name: "manager", signup: false }],
-      things: ["Company (name, industry)", "Contact (name, email)", "Deal (title, value, stage)", "Activity (note, due date)"],
-      rules: "Deals move lead → qualified → proposal → won or lost.\nReps see their own deals; managers see all.\nA won deal cannot change value.",
-      features: ["audit_log", "refresh_tokens"],
-    },
-  },
-  {
-    title: "Course platform",
-    blurb: "Instructors publish courses, students enrol and track progress.",
-    draft: {
-      what: "An online course platform where instructors publish courses and students enrol and track lessons.",
-      roles: [{ name: "student", signup: true }, { name: "instructor", signup: true }],
-      things: ["Course (title, price, published)", "Lesson (title, position)", "Enrollment (progress)", "Review (rating 1-5, comment)"],
-      rules: "Only instructors create courses and lessons.\nStudents review a course once, only after enrolling.\nProgress is between 0 and 100.",
-      features: ["rate_limit"],
-    },
-  },
-];
-
 function toPrompt(d: Draft): string {
   const parts = [d.what.trim()];
   if (d.roles.length) {
@@ -91,7 +21,7 @@ function toPrompt(d: Draft): string {
   return parts.filter(Boolean).join("\n\n");
 }
 
-/** Templates and a guided form that write a strong prompt; the user can still edit the result. */
+/** A guided form that writes a strong prompt; the user can still edit the result. */
 export function PromptBuilder({ onUse, onClose }: { onUse: (prompt: string) => void; onClose: () => void }) {
   const [d, setD] = useState<Draft>(EMPTY);
   const [role, setRole] = useState("");
@@ -109,17 +39,6 @@ export function PromptBuilder({ onUse, onClose }: { onUse: (prompt: string) => v
         </div>
         <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto p-5 lg:grid-cols-[1fr_320px]">
           <div className="space-y-5">
-            <section>
-              <p className="mb-2 text-sm text-ink-300">Start from an example</p>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {TEMPLATES.map((t) => (
-                  <button key={t.title} onClick={() => setD(t.draft)} className="rounded-lg border border-ink-700 p-3 text-left hover:border-signal-400">
-                    <span className="block text-sm font-medium text-ink-100">{t.title}</span>
-                    <span className="block text-xs text-ink-400">{t.blurb}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
             <label className="block text-sm text-ink-300">What is it?
               <textarea rows={2} value={d.what} onChange={(e) => setD({ ...d, what: e.target.value })} className={`mt-1 ${input}`}
                 placeholder="A booking app for a yoga studio…" />
@@ -177,7 +96,7 @@ export function PromptBuilder({ onUse, onClose }: { onUse: (prompt: string) => v
           </div>
           <aside className="flex flex-col rounded-xl border border-ink-800 bg-ink-950 p-3">
             <p className="text-xs text-ink-400">Your prompt</p>
-            <pre className="mt-1 flex-1 overflow-auto whitespace-pre-wrap text-sm leading-relaxed text-ink-100">{prompt || "Pick an example or fill in the form."}</pre>
+            <pre className="mt-1 flex-1 overflow-auto whitespace-pre-wrap text-sm leading-relaxed text-ink-100">{prompt || "Fill in the form and your prompt appears here."}</pre>
             {prompt && missing.length > 0 && <p className="mt-2 text-xs text-signal-300">Stronger with: {missing.join(", ")}.</p>}
             <button disabled={prompt.length < 10} onClick={() => onUse(prompt)}
               className="mt-3 rounded-lg bg-signal-400 px-4 py-2 text-sm font-semibold text-ink-950 hover:bg-signal-300 disabled:opacity-40">

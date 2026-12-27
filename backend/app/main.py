@@ -175,8 +175,8 @@ def guest(request: Request) -> dict[str, Any]:
     if bp is not None:
         user = {"id": user_id, "email": email, "is_admin": False, "is_guest": True}
         try:
-            run_id = start_run(user, bp["prompt"], {"stack": "fastapi", "review_design": False, "auto_plugins": True},
-                               spec={**bp["spec"], "stack": "fastapi"})
+            run_id = start_run(user, bp["prompt"], {"stack": "fastapi", "review_design": False, "auto_plugins": True, "blueprint": bp["id"]},
+                               spec={**bp["spec"], "stack": "fastapi"}, name=bp["title"])
             result["project_id"] = store.run(run_id)["project_id"]
         except HTTPException as exc:  # every builder busy: the guest still gets in, just without the showcase
             log.warning("no showcase build for a new guest: %s", exc.detail)
@@ -276,6 +276,15 @@ def list_blueprints() -> list[dict[str, Any]]:
     return blueprints.summaries()
 
 
+@app.get("/api/blueprints/{blueprint_id}")
+def blueprint_detail(blueprint_id: str) -> dict[str, Any]:
+    """One of them with its design: data, roles, statuses, rules. Shown before anything is built."""
+    found = blueprints.detail(blueprint_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="unknown blueprint")
+    return found
+
+
 def _stack_of(spec: dict[str, Any] | None) -> str:
     """The framework a version runs on."""
     return (spec or {}).get("stack", "fastapi")
@@ -306,7 +315,7 @@ def config() -> dict[str, Any]:
 
 def start_run(
     user: dict[str, Any], prompt: str, options: dict[str, Any], project_id: str | None = None, base_run_id: str | None = None,
-    spec: dict[str, Any] | None = None,
+    spec: dict[str, Any] | None = None, name: str | None = None,
 ) -> str:
     """Checks and starts a run for a user. Shared by the HTTP API and the MCP server.
 
@@ -334,9 +343,10 @@ def start_run(
                             headers={"Retry-After": "60"})
     options = {"codegen_mode": settings.codegen_mode, **options}
     if guest:  # fast mode: the quick model does every job, no design-review pause, healing gives up sooner
-        options = {**options, "fast": True, "review_design": False}
+        # (a guest who customises a ready-made app does get to see and approve its design)
+        options = {**options, "fast": True, "review_design": bool(spec) and options.get("review_design", False)}
     if project_id is None:
-        name = " ".join(prompt.split()[:6])
+        name = name or " ".join(prompt.split()[:6])
         project_id = store.add_project(user["id"], name, options.get("stack", "fastapi"))
         if options.get("instructions"):
             store.set_instructions(project_id, options["instructions"])
@@ -406,15 +416,15 @@ def create_run(body: RunRequest, user: CurrentUser,
     key = f"{user['id']}:{idempotency_key}" if idempotency_key else None
     if key and (earlier := idempotency.get(key)):
         return earlier
-    spec = None
+    spec = bp = None
     options = _options(body)
     if body.blueprint:
         bp = blueprints.get(body.blueprint)
         if bp is None:
             raise HTTPException(status_code=404, detail="unknown blueprint")
         spec = {**bp["spec"], "stack": body.stack}
-        options["stack"] = body.stack
-    run_id = start_run(user, body.prompt, options, spec=spec)
+        options = {**options, "stack": body.stack, "blueprint": body.blueprint}
+    run_id = start_run(user, body.prompt, options, spec=spec, name=bp["title"] if bp else None)
     result = {"run_id": run_id, "project_id": store.run(run_id)["project_id"]}
     if key:
         idempotency.put(key, result)
