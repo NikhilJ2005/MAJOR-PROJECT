@@ -53,6 +53,9 @@ def _int_arg(name: str, default: int | None = None, low: int | None = None, high
     return value
 
 
+SORTABLE = {{ tojson(sort_fields(e)) }}
+
+
 def _get_or_404(db: Session, item_id: int{% if e.owned %}, user: User, staff: tuple[str, ...] = (){% endif %}, lock: bool = False) -> {{ e.name }}:
     """The row, or 404. lock=True: SELECT ... FOR UPDATE, so concurrent changes wait for this transaction."""
     obj = db.get({{ e.name }}, item_id, with_for_update=lock or None)
@@ -170,8 +173,16 @@ def list_{{ e.table }}():
     if {{ fk.name }} is not None:
         stmt = stmt.where({{ e.name }}.{{ fk.name }} == {{ fk.name }})
 {% endfor %}
+{% for f in filter_fields(e) %}
+    if "{{ f.name }}" in request.args:
+        stmt = stmt.where({{ e.name }}.{{ f.name }} == request.args["{{ f.name }}"])
+{% endfor %}
+    sort = request.args.get("sort", "id")  # -field for descending
+    if sort.lstrip("-") not in SORTABLE:
+        raise ApiError(422, f"cannot sort by {sort}")
+    column = getattr({{ e.name }}, sort.lstrip("-"))
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
-    rows = db.scalars(stmt.order_by({{ e.name }}.id).offset(skip).limit(limit)).all()
+    rows = db.scalars(stmt.order_by(column.desc() if sort.startswith("-") else column, {{ e.name }}.id).offset(skip).limit(limit)).all()
     response = jsonify([_json(row) for row in rows])
     response.headers["X-Total-Count"] = str(total)
     return response

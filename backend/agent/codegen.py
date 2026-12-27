@@ -118,6 +118,16 @@ def search_field(e: EntitySpec) -> str | None:
     return None
 
 
+def filter_fields(e: EntitySpec) -> list[FieldSpec]:
+    """Fields with choices (status, category) that a list can be filtered by, besides its foreign keys."""
+    taken = {"skip", "limit", "q", "sort", "db", "user", "response"}
+    return [f for f in e.fields if f.choices and f.name not in taken]
+
+
+def sort_fields(e: EntitySpec) -> list[str]:
+    return ["id", "created_at", *(f.name for f in e.fields if f.type not in ("text", "json"))]
+
+
 def staff_roles(spec: ProjectSpec, e: EntitySpec, action: ActionSpec | None = None) -> tuple[str, ...]:
     """Staff roles that work with other users' private rows: those one action (or any) on a single row names.
 
@@ -173,6 +183,8 @@ def _context(spec: ProjectSpec, stack: Stack, **extra: Any) -> dict[str, Any]:
         "spec": spec,
         "stack": stack,
         "access_text": lambda e: access_text(e, spec.auth),
+        "filter_fields": filter_fields,
+        "sort_fields": sort_fields,
         "staff_roles": lambda e, action=None: staff_roles(spec, e, action),
         "entities_json": pprint.pformat(smoke_cases(spec), width=96),
         "edges_json": pprint.pformat(edge_cases(spec), width=96),
@@ -287,7 +299,8 @@ def smoke_cases(spec: ProjectSpec) -> list[dict[str, Any]]:
             update[sf] = f"updated {e.module} {sf}"
         cases.append({"name": e.name, "table": e.table, "access": e.write_access, "payload": payload,
                       "update": update, "invalid": _invalid_payload(e), "transition": _transition_case(e),
-                      "realtime": e.realtime, "roles": e.write_roles})
+                      "realtime": e.realtime, "roles": e.write_roles,
+                      "filters": [f.name for f in filter_fields(e) if payload.get(f.name) is not None]})
     return cases
 
 

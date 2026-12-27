@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from .codegen import search_field
+from .codegen import filter_fields, search_field
 from .state import ActionSpec, EntitySpec, ProjectSpec, pluralize
 
 CONFIG = "app/static/config.json"
@@ -67,14 +67,17 @@ class UIConfig(BaseModel):
 
 
 _ICONS = {"user": "👤", "customer": "👤", "member": "👤", "patient": "🧑", "doctor": "🩺", "order": "🧾",
-          "item": "📦", "product": "📦", "category": "🏷️", "task": "✅", "issue": "🐞", "project": "📁",
+          "item": "📦", "product": "📦", "task": "✅", "issue": "🐞", "project": "📁",
           "log": "📜", "agent": "🤖", "graph": "🕸️", "workflow": "🔀", "post": "📝", "comment": "💬",
           "book": "📚", "loan": "🔁", "event": "📅", "booking": "🎟️", "ticket": "🎟️", "venue": "🏟️",
           "appointment": "📅", "invoice": "🧾", "payment": "💳", "review": "⭐", "message": "✉️",
           "prescription": "💊", "medicine": "💊", "supplier": "🚚", "wallet": "👛", "job": "💼", "bid": "🤝",
           "milestone": "🏁", "dispute": "⚖️", "author": "✍️", "sprint": "🏃", "course": "🎓", "lesson": "📖",
           "room": "🚪", "hotel": "🏨", "employee": "🧑‍💼", "shift": "🕒", "vehicle": "🚗", "trip": "🧭",
-          "recipe": "🍲", "team": "👥", "match": "🏆", "player": "🎮", "note": "🗒️", "file": "📄", "account": "🏦"}
+          "recipe": "🍲", "team": "👥", "instructor": "🧑‍🏫", "teacher": "🧑‍🏫", "coach": "🧑‍🏫", "trainer": "🧑‍🏫", "student": "🎓",
+          "class": "🏋️", "session": "🗓️", "equipment": "🔧", "asset": "🖥️", "department": "🏢", "company": "🏢",
+          "contact": "👤", "client": "👤", "lead": "🎯", "deal": "🤝", "reply": "💬", "slot": "🕒", "property": "🏠",
+          "category": "🏷️", "tag": "🏷️", "warehouse": "🏬", "shipment": "🚚", "report": "📊", "profile": "👤", "match": "🏆", "player": "🎮", "note": "🗒️", "file": "📄", "account": "🏦"}
 
 
 def _icon(e: EntitySpec) -> str:
@@ -127,6 +130,29 @@ def action_when(a: ActionSpec, e: EntitySpec) -> dict[str, Any] | None:
     return None
 
 
+_SHORT = {"pay": "paid", "send": "sent", "hold": "held", "check in": "checked_in", "check out": "checked_out"}
+
+
+def moves_to(a: ActionSpec, e: EntitySpec) -> dict[str, str] | None:
+    """The status an action leads to. The app then offers the action instead of changing the status directly,
+    so the action's rules (free the seat, put the stock back) always apply.
+
+    A transition says it itself. For custom actions it is read from the names: cancel_booking and cancelled.
+    """
+    if a.kind == "transition" and a.field and a.target:
+        return {"field": a.field, "state": a.target}
+    machine = _machine(e)
+    if machine is None or a.kind != "custom" or "{item_id}" not in a.path:
+        return None
+    name = a.name.replace("_", " ")
+    for state in machine.choices:
+        start = state[:5] if len(state) > 5 else state[:4]
+        if any(w.startswith(start[:len(w)]) and len(w) >= 4 for w in name.split()) or any(
+                short in name and state == long for short, long in _SHORT.items()):
+            return {"field": machine.name, "state": state}
+    return None
+
+
 def frontend_config(spec: ProjectSpec) -> dict[str, Any]:
     """Everything the frontend needs to know about the backend, derived from the design."""
     entities = []
@@ -138,11 +164,13 @@ def frontend_config(spec: ProjectSpec) -> dict[str, Any]:
             "roles": e.write_roles,
             "realtime": e.realtime,
             "search": search_field(e),
+            "filters": [f.name for f in filter_fields(e)],
             "label_field": label_field(e),
             "fields": [f.model_dump(include={"name", "type", "required", "unique", "references", "choices",
                                               "min", "max", "transitions"}) for f in e.fields],
             "actions": [{**a.model_dump(include={"name", "method", "path", "description", "admin_only", "roles", "kind",
-                                                  "field", "target"}),
+                                                  "field", "target", "direction"}),
+                         "moves_to": moves_to(a, e),
                          "when": action_when(a, e),
                          "inputs": [f.model_dump(include={"name", "type", "required", "references", "choices", "min", "max"})
                                     for f in a.inputs]}
@@ -177,7 +205,7 @@ def default_views(e: EntitySpec) -> list[str]:
 def default_ui(spec: ProjectSpec) -> dict[str, Any]:
     """A sensible look without any AI: used by template mode and as the repair fallback."""
     cards: list[dict[str, Any]] = [{"title": f"Total {_label(e).lower()}", "entity": e.name, "chart": "number"}
-                                   for e in spec.entities[:3]]
+                                   for e in sorted(spec.entities, key=lambda e: _machine(e) is None)[:3]]
     for e in spec.entities:
         status = next((f for f in e.fields if f.choices), None)
         if status:

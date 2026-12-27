@@ -85,6 +85,8 @@ const pretty = (name) => name.replace(/_id$/, "").replace(/_/g, " ");
 const aOrAn = (text) => `${/^[aeiou]/i.test(text) ? "an" : "a"} ${text}`;
 
 const title = (name) => { const t = pretty(name); return t.charAt(0).toUpperCase() + t.slice(1); };
+/** "Class session" for ClassSession. */
+const nameOf = (e) => title((typeof e === "string" ? e : e.name).replace(/([a-z0-9])([A-Z])/g, (_, a, b) => `${a} ${b.toLowerCase()}`));
 const fieldOf = (entity, name) => entity && entity.fields.find((f) => f.name === name);
 const entityLabelField = (e) => (UI.entities && UI.entities[e.name] && UI.entities[e.name].label_field) || e.label_field;
 
@@ -148,18 +150,32 @@ function display(value, field, entityName) {
   return text;
 }
 
-/** How a row is named in lists and dropdowns: its name-like field, else "Appointment #3 · 28 Oct, 3:00 PM". */
+/** Rows other rows point at, by table: names for ids. Filled by useRefs and the dashboard. */
+const REFS = {};
+const nameOfUser = (id) => (REFS.User && REFS.User.get(id) ? REFS.User.get(id).name : id ? `User #${id}` : "the system");
+
+/** How a row is named: its name-like field, else what it is about and when: "Dr. Iyer · Rahul Mehta · 28 Oct, 3:00 PM". */
 function rowLabel(row, entity) {
   if (!row) return "";
   const e = typeof entity === "string" ? entityByName[entity] : entity;
-  if (!e) {
-    const text = Object.entries(row).find(([k, v]) => typeof v === "string" && !["created_at", "status"].includes(k));
-    return text ? text[1] : `#${row.id}`;
-  }
+  if (!e) return row.name || `#${row.id}`;
   const chosen = entityLabelField(e);
   if (chosen && row[chosen] !== null && row[chosen] !== undefined && row[chosen] !== "") return formatText(row[chosen], fieldOf(e, chosen), e.name);
-  const when = e.fields.find((f) => (f.type === "date" || f.type === "datetime") && row[f.name]);
-  return `${title(e.name)} #${row.id}${when ? ` · ${formatDate(row[when.name], when.type)}` : ""}`;
+  const about = [];
+  for (const f of e.fields.filter((f) => f.references)) {
+    const other = REFS[f.references] && REFS[f.references].get(row[f.name]);
+    if (other && about.length < 2) about.push(rowLabel(other, f.references));
+  }
+  const when = whenOf(e);
+  if (when && row[when.name]) about.push(formatDate(row[when.name], when.type));
+  return about.length ? [...new Set(about.flatMap((t) => t.split(" · ")))].join(" · ") : `${nameOf(e)} #${row.id}`;
+}
+
+/** "3 days ago", for things that happened. */
+function ago(value) {
+  const s = (Date.now() - new Date(value)) / 1000;
+  const say = (n, unit) => `${Math.round(n)} ${unit}${Math.round(n) === 1 ? "" : "s"} ago`;
+  return s < 90 ? "just now" : s < 5400 ? say(s / 60, "minute") : s < 129600 ? say(s / 3600, "hour") : s < 3888000 ? say(s / 86400, "day") : say(s / 2592000, "month");
 }
 
 /** Every row of a table (pages of 100), up to `cap`: for charts, boards, calendars and CSV. */
@@ -191,21 +207,20 @@ const BADGE = {
 };
 // Status values coloured by what they mean (the UI may override any of them: ui.json status_colors).
 const MEANING = [
-  [/^(paid|done|active|complete|completed|approved|accepted|delivered|shipped|resolved|available|released|returned|checked_in|in_stock|won|published|confirmed|success|succeeded|settled|funded|online|idle|healthy|passed)$/, "green"],
+  [/^(paid|done|active|complete|completed|approved|accepted|delivered|shipped|resolved|available|released|returned|attended|checked_in|in_stock|won|published|confirmed|success|succeeded|settled|funded|online|idle|healthy|passed)$/, "green"],
   [/^(void|voided|cancel+ed|archived|inactive|withdrawn|expired|no_show|retired|closed|offline|skipped|low)$/, "grey"],
   [/^(overdue|failed|rejected|lost|blocked|suspended|disputed|critical|error|out_of_stock|late|urgent|declined)$/, "red"],
   [/^(pending|draft|booked|open|todo|backlog|new|waiting|requested|reserved|in_review|review|scheduled|submitted|high|on_hold|issued|bidding)$/, "amber"],
   [/^(in_progress|running|busy|processing|ongoing|medium|assigned|in_transit|borrowed|on_loan|started)$/, "blue"],
 ];
 
-function badgeColor(value) {
+function colorName(value) {
   const v = String(value).toLowerCase();
-  if (UI.status_colors && UI.status_colors[v]) return BADGE[UI.status_colors[v]];
-  const hit = MEANING.find(([re]) => re.test(v));
-  if (hit) return BADGE[hit[1]];
-  const palette = Object.values(BADGE);
-  return palette[[...v].reduce((a, c) => a + c.charCodeAt(0), 0) % palette.length];
+  const known = (UI.status_colors && UI.status_colors[v]) || (MEANING.find(([re]) => re.test(v)) || [])[1];
+  const all = Object.keys(BADGE);
+  return known || all[[...v].reduce((a, c) => a + c.charCodeAt(0), 0) % all.length];
 }
+const badgeColor = (value) => BADGE[colorName(value)];
 
 function Badge({ text }) {
   return html`<span className=${`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${badgeColor(text)}`}>${pretty(String(text))}</span>`;
@@ -218,6 +233,7 @@ function Button({ children, onClick, kind = "primary", type = "button", disabled
     ghost: "text-slate-600 hover:bg-slate-100",
     outline: "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
     danger: "text-rose-600 hover:bg-rose-50",
+    red: "bg-rose-600 text-white hover:bg-rose-700",
   };
   return html`<button type=${type} disabled=${disabled} onClick=${onClick}
     className=${`inline-flex items-center gap-1.5 rounded-lg font-medium transition disabled:opacity-50 ${size} ${styles[kind]}`}>${children}</button>`;
@@ -242,6 +258,13 @@ function useToasts() {
 
 // ---------------------------------------------------------------------------- login
 
+async function signIn(email, password) {
+  const { data } = await api("POST", "auth/login", { email, password });
+  setToken(data.access_token);
+  setRefresh(data.refresh_token || "");
+  return (await api("GET", "auth/me")).data;
+}
+
 function Auth({ onLogin }) {
   const [mode, setMode] = useState("login");
   const [email, setEmail] = useState("");
@@ -257,16 +280,14 @@ function Auth({ onLogin }) {
       setError(e.message);
       return;
     }
-    await signIn(email, password);
+    await enter(email, password);
   }
-  async function signIn(email, password) {
+  async function enter(email, password) {
     setError("");
     try {
-      const { data } = await api("POST", "auth/login", { email, password });
-      setToken(data.access_token);
-      setRefresh(data.refresh_token || "");
+      const me = await signIn(email, password);
       location.hash = "#/";  // whoever signs in starts at the dashboard
-      onLogin((await api("GET", "auth/me")).data);
+      onLogin(me);
     } catch (e) {
       setError(e.message);
     }
@@ -282,7 +303,7 @@ function Auth({ onLogin }) {
         <div className="mt-0.5 text-xs text-slate-600">Demo accounts with sample data. Each one sees what its role may see.</div>
         <div className="mt-2 flex flex-wrap gap-1.5">
           ${(DEMO.accounts || [{ role: "admin", name: "Admin", email: DEMO.email }]).map((a) => html`<button type="button" key=${a.email} title=${`${a.name} · ${a.email}`}
-            onClick=${() => signIn(a.email, DEMO.password)}
+            onClick=${() => enter(a.email, DEMO.password)}
             className=${`rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-${ACCENT}-700 ring-1 ring-slate-200 hover:bg-slate-50`}>${title(a.role)}</button>`)}
         </div>
         <button type="button" onClick=${() => { setEmail(DEMO.email); setPassword(DEMO.password); }} className="mt-2 text-xs text-slate-500 hover:text-slate-700">Fill in for me</button>
@@ -304,9 +325,15 @@ function Auth({ onLogin }) {
 
 // ---------------------------------------------------------------------------- forms
 
+/** A moment as a datetime-local input wants it: this person's own clock, "2026-10-28T15:00". */
+function localTime(value) {
+  const d = new Date(value);
+  return /Z|[+-]\d\d:\d\d$/.test(value) && !Number.isNaN(d.getTime()) ? `${dayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}` : String(value).slice(0, 16);
+}
+
 function FieldInput({ field, value, onChange, options, error }) {
   const base = `mt-1 w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-slate-400 ${error ? "border-rose-300" : "border-slate-200"}`;
-  const label = html`<span className="text-sm font-medium text-slate-700">${pretty(field.name)}${field.required ? html`<span className="text-rose-500"> *</span>` : ""}</span>`;
+  const label = html`<span className="text-sm font-medium text-slate-700">${title(field.name)}${field.required ? html`<span className="text-rose-500"> *</span>` : ""}</span>`;
   let input;
   if (field.references) {
     input = html`<select className=${base} value=${value ?? ""} onChange=${(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}>
@@ -319,14 +346,14 @@ function FieldInput({ field, value, onChange, options, error }) {
     </select>`;
   } else if (field.type === "bool") {
     input = html`<label className="mt-2 flex items-center gap-2 text-sm text-slate-600">
-      <input type="checkbox" checked=${!!value} onChange=${(e) => onChange(e.target.checked)} /> ${pretty(field.name)}</label>`;
+      <input type="checkbox" checked=${!!value} onChange=${(e) => onChange(e.target.checked)} /> ${title(field.name)}</label>`;
   } else if (field.type === "text" || field.type === "json") {
     const text = field.type === "json" && typeof value !== "string" ? (value == null ? "" : JSON.stringify(value, null, 2)) : (value ?? "");
     input = html`<textarea rows=${field.type === "json" ? 6 : 4} className=${`${base} ${field.type === "json" ? "font-mono text-xs" : ""}`}
       value=${text} onInput=${(e) => onChange(e.target.value)} placeholder=${field.type === "json" ? '{ "key": "value" }' : ""} />`;
   } else {
     const types = { int: "number", float: "number", decimal: "number", date: "date", datetime: "datetime-local" };
-    const shown = field.type === "datetime" && value ? String(value).slice(0, 16) : (value ?? "");
+    const shown = field.type === "datetime" && value ? localTime(value) : (value ?? "");
     input = html`<input type=${types[field.type] || "text"} step=${field.type === "int" ? "1" : "any"}
       min=${field.min ?? undefined} max=${field.max ?? undefined} className=${base} value=${shown}
       onInput=${(e) => onChange(e.target.value)} />`;
@@ -346,7 +373,7 @@ function toPayload(entity, form) {
     }
     if (f.type === "int") v = parseInt(v, 10);
     else if (f.type === "float" || f.type === "decimal") v = parseFloat(v);
-    else if (f.type === "datetime" && String(v).length === 16) v = `${v}:00`;
+    else if (f.type === "datetime" && String(v).length === 16) v = new Date(v).toISOString();  // typed in this person's own time
     else if (f.type === "json" && typeof v === "string") {
       try {
         v = JSON.parse(v);
@@ -360,6 +387,13 @@ function toPayload(entity, form) {
 }
 
 /** A short, readable summary of an action's answer for the toast. */
+/** What an action did, in words: "Check in: now checked in", "Pay: amount due is now $0.00". */
+function outcome(action, entity, data) {
+  const field = data && data.id && fieldOf(entity, action.kind === "adjust" || action.kind === "move" ? action.field : (statusOf(entity) || {}).name);
+  if (!field || !(field.name in data)) return `${title(action.name)}: ${summary(data)}`;
+  return `${title(action.name)}: ${field.choices && field.choices.length ? "" : `${pretty(field.name)} is `}now ${formatText(data[field.name], field, entity.name).toLowerCase()}`;
+}
+
 function summary(data) {
   if (data == null || typeof data !== "object") return String(data ?? "done");
   const parts = Object.entries(data).filter(([k]) => !["id", "owner_id", "created_at"].includes(k)).slice(0, 4);
@@ -367,8 +401,12 @@ function summary(data) {
 }
 
 /** The inputs of a custom action (e.g. the amount of a deposit), then the call itself. */
-function ActionForm({ entity, action, row, options, onClose, onDone, toast }) {
-  const [form, setForm] = useState({});
+function ActionForm({ entity, action, row, me, onClose, onDone, toast }) {
+  // Paying what is due is the usual case: start with that amount.
+  const owed = row && owes(action, row);
+  const [form, setForm] = useState(owed ? { amount: row[action.field] } : {});
+  const inputs = useMemo(() => ({ name: "", fields: action.inputs }), [action]);
+  const refs = useRefs(inputs, me);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   async function submit(ev) {
@@ -380,7 +418,7 @@ function ActionForm({ entity, action, row, options, onClose, onDone, toast }) {
       const body = toPayload({ fields: action.inputs }, form);
       const query = new URLSearchParams(Object.entries(body).filter(([, v]) => v != null)).toString();
       const { data } = action.method === "GET" ? await api("GET", `${path}?${query}`) : await api("POST", path, body);
-      toast(`${pretty(action.name)}: ${summary(data)}`);
+      toast(outcome(action, entity, data));
       onDone();
     } catch (e) {
       setErrors(e.fields || {});
@@ -391,22 +429,29 @@ function ActionForm({ entity, action, row, options, onClose, onDone, toast }) {
   }
   return html`<div className="fixed inset-0 z-40 grid place-items-center bg-slate-900/30 p-4 backdrop-blur-[1px]" onClick=${onClose}>
     <form onSubmit=${submit} onClick=${(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
-      <h2 className="text-lg font-semibold"><span className="capitalize">${pretty(action.name)}</span>${row ? html` <span className="text-slate-400">· ${rowLabel(row, entity.name) || `#${row.id}`}</span>` : ""}</h2>
+      <h2 className="text-lg font-semibold">${title(action.name)}</h2>
+      ${row && html`<p className="text-sm text-slate-500">${rowLabel(row, entity)}</p>`}
       ${action.description && html`<p className="mt-1 text-sm text-slate-500">${action.description}</p>`}
       <div className="mt-4 space-y-4">
         ${action.inputs.map((f) => html`<${FieldInput} key=${f.name} field=${f} value=${form[f.name]} error=${errors[f.name]}
-          options=${options[f.references]} onChange=${(v) => setForm((s) => ({ ...s, [f.name]: v }))} />`)}
+          options=${refs[f.references]} onChange=${(v) => setForm((s) => ({ ...s, [f.name]: v }))} />`)}
       </div>
       <div className="mt-6 flex justify-end gap-2">
         <${Button} kind="ghost" onClick=${onClose}>Cancel</${Button}>
-        <${Button} type="submit" disabled=${busy}>${busy ? "Working…" : pretty(action.name)}</${Button}>
+        <${Button} type="submit" disabled=${busy}>${busy ? "Working…" : title(action.name)}</${Button}>
       </div>
     </form>
   </div>`;
 }
 
-function Drawer({ entity, row, options, onClose, onSaved, toast }) {
-  const [form, setForm] = useState(row ? { ...row } : {});
+/** Create or edit a row. A status with a workflow is not a form field: new rows start at its first state, and
+ * after that the buttons change it, so nobody can skip a step by accident. */
+function Drawer({ entity, row, preset, me, onClose, onSaved, toast }) {
+  const machine = machineOf(entity);
+  const fields = entity.fields.filter((f) => f !== machine);
+  const mine = CFG.auth && me ? Object.fromEntries(entity.fields.filter((f) => f.references === "User").map((f) => [f.name, me.id])) : {};
+  const [form, setForm] = useState(row ? { ...row } : { ...mine, ...preset, ...(machine ? { [machine.name]: machine.choices[0] } : {}) });
+  const refs = useRefs(entity, me);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   async function save(ev) {
@@ -415,9 +460,13 @@ function Drawer({ entity, row, options, onClose, onSaved, toast }) {
     setErrors({});
     try {
       const body = toPayload(entity, form);
-      if (row) await api("PATCH", `${entity.table}/${row.id}`, body);
+      if (row) {
+        const before = toPayload(entity, row);  // send only what was changed
+        const changes = Object.fromEntries(fields.filter((f) => f.name in body && JSON.stringify(body[f.name]) !== JSON.stringify(before[f.name])).map((f) => [f.name, body[f.name]]));
+        if (Object.keys(changes).length) await api("PATCH", `${entity.table}/${row.id}`, changes);
+      }
       else await api("POST", `${entity.table}/`, body);
-      toast(`${entity.name} ${row ? "updated" : "created"}`);
+      toast(`${nameOf(entity)} ${row ? "saved" : "created"}`);
       onSaved();
     } catch (e) {
       setErrors(e.fields || {});
@@ -429,11 +478,11 @@ function Drawer({ entity, row, options, onClose, onSaved, toast }) {
   return html`<div className="fixed inset-0 z-40 flex justify-end bg-slate-900/30 backdrop-blur-[1px]" onClick=${onClose}>
     <form onSubmit=${save} onClick=${(e) => e.stopPropagation()} className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
       <div className="border-b border-slate-100 px-6 py-4">
-        <h2 className="text-lg font-semibold">${row ? `Edit ${entity.name} #${row.id}` : `New ${entity.name}`}</h2>
+        <h2 className="text-lg font-semibold">${row ? `Edit ${nameOf(entity).toLowerCase()} #${row.id}` : `New ${nameOf(entity).toLowerCase()}`}</h2>
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-        ${entity.fields.map((f) => html`<${FieldInput} key=${f.name} field=${f} value=${form[f.name]} error=${errors[f.name]}
-          options=${options[f.references]} onChange=${(v) => setForm((s) => ({ ...s, [f.name]: v }))} />`)}
+        ${fields.map((f) => html`<${FieldInput} key=${f.name} field=${f} value=${form[f.name]} error=${errors[f.name]}
+          options=${refs[f.references]} onChange=${(v) => setForm((s) => ({ ...s, [f.name]: v }))} />`)}
       </div>
       <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4">
         <${Button} kind="ghost" onClick=${onClose}>Cancel</${Button}>
@@ -454,30 +503,35 @@ async function people(me) {
   }
 }
 
-function useOptions(entity, me) {
-  // Rows of every entity this one points at, for dropdowns and readable labels.
-  const [options, setOptions] = useState({});
+/** Load the rows this entity points at into REFS (and what those are named after), for labels and dropdowns.
+ * Returns them by table name. */
+function useRefs(entity, me, again) {
+  const [refs, setRefs] = useState({});
   useEffect(() => {
-    (async () => {
-      const out = {};
-      for (const f of entity.fields.filter((f) => f.references)) {
-        if (f.references === "User") out.User = me ? await people(me) : [];
-        else if (entityByName[f.references]) {
-          try {
-            out[f.references] = (await api("GET", `${entityByName[f.references].table}/?limit=100`)).data;
-          } catch {
-            out[f.references] = [];
-          }
-        }
+    let gone = false;
+    const wanted = new Set(entity.access === "owner" && me ? ["User"] : []);
+    const walk = (e, depth) => {
+      for (const f of e.fields.filter((f) => f.references)) {
+        wanted.add(f.references);
+        const target = entityByName[f.references];
+        if (target && depth > 1 && !entityLabelField(target)) walk(target, depth - 1);
       }
-      setOptions(out);
+    };
+    walk(entity, 3);
+    (async () => {
+      const lists = await Promise.all([...wanted].map(async (name) => [name, name === "User" ? (me ? await people(me) : [])
+        : entityByName[name] ? await fetchAll(entityByName[name].table).catch(() => []) : []]));
+      for (const [name, rows] of lists) REFS[name] = new Map(rows.map((r) => [r.id, r]));
+      if (!gone) setRefs(Object.fromEntries(lists));
     })();
-  }, [entity, me]);
-  return options;
+    return () => { gone = true; };
+  }, [entity, me, again]);
+  return refs;
 }
 
 /** The status field with a workflow (kanban columns), and the date a row happens on (calendar). */
 const machineOf = (e) => e.fields.find((f) => f.choices && f.choices.length && f.transitions && Object.keys(f.transitions).length);
+const statusOf = (e) => machineOf(e) || e.fields.find((f) => f.choices && f.choices.length && ["status", "state", "stage"].includes(f.name));
 const NOT_EVENTS = /birth|dob|born|created|updated/;
 const EVENT_WORDS = /start|scheduled|due|date|_at|time|day|deadline|when/;
 function whenOf(e) {
@@ -495,29 +549,30 @@ function viewsOf(e) {
 const VIEW_NAME = { table: "☰ Table", kanban: "▥ Board", calendar: "▦ Calendar" };
 
 /** Two short facts about a row for cards: its first fields that are not its name or its status. */
-function cardFacts(entity, row, options, skip) {
+function cardFacts(entity, row, skip) {
   return entity.fields
     .filter((f) => !skip.includes(f.name) && f.type !== "text" && f.type !== "json" && row[f.name] !== null && row[f.name] !== undefined && row[f.name] !== "")
     .slice(0, 2)
-    .map((f) => `${title(f.name)}: ${f.references ? rowLabel((options[f.references] || []).find((o) => o.id === row[f.name]), f.references) || `#${row[f.name]}` : formatText(row[f.name], f, entity.name)}`);
+    .map((f) => `${title(f.name)}: ${f.references ? (REFS[f.references] && REFS[f.references].get(row[f.name]) ? rowLabel(REFS[f.references].get(row[f.name]), f.references) : `#${row[f.name]}`) : formatText(row[f.name], f, entity.name)}`);
 }
 
-function Kanban({ entity, field, options, tick, onOpen, onMove, toast }) {
+function Kanban({ entity, field, me, tick, act, onOpen, toast }) {
   const [rows, setRows] = useState(null);
   const [drag, setDrag] = useState(null);
   useEffect(() => {
     fetchAll(entity.table).then(setRows, (e) => { toast(e.message, "error"); setRows([]); });
   }, [entity, tick, toast]);
   if (!rows) return html`<div className="py-14 text-center text-sm text-slate-400">Loading the board…</div>`;
-  const can = (row, to) => (field.transitions[row[field.name]] || []).includes(to);
+  // Dropping a card on a column does the same as the button that leads there, with the same rules.
+  const step = (row, to) => movesOf(entity, row, me).find((m) => (m.action ? m.action.moves_to && m.action.moves_to.state === to : m.field === field && m.to === to));
   const skip = [entityLabelField(entity), field.name].filter(Boolean);
   return html`<div className="flex gap-4 overflow-x-auto pb-3">
     ${field.choices.map((state) => {
       const items = rows.filter((r) => r[field.name] === state);
-      const ok = !!drag && can(drag, state);
+      const ok = !!drag && !!step(drag, state);
       return html`<div key=${state} data-column=${state}
         onDragOver=${(e) => { if (ok) e.preventDefault(); }}
-        onDrop=${(e) => { e.preventDefault(); if (ok) onMove(drag, field, state); setDrag(null); }}
+        onDrop=${(e) => { e.preventDefault(); if (ok) act.start(step(drag, state), drag); setDrag(null); }}
         className=${`w-72 shrink-0 rounded-xl p-3 transition ${drag ? (ok ? `bg-${ACCENT}-50 ring-2 ring-${ACCENT}-600` : "bg-slate-100 opacity-50") : "bg-slate-100"}`}>
         <div className="mb-3 flex items-center justify-between px-1"><${Badge} text=${state} /><span className="text-xs font-medium text-slate-500">${items.length}</span></div>
         <div className="min-h-[60px] space-y-2">
@@ -525,11 +580,9 @@ function Kanban({ entity, field, options, tick, onOpen, onMove, toast }) {
           ${items.map((row) => html`<div key=${row.id} draggable=${true} onDragStart=${() => setDrag(row)} onDragEnd=${() => setDrag(null)}
             onClick=${() => onOpen(row)} className="cursor-grab rounded-lg bg-white p-3 text-sm shadow-sm ring-1 ring-slate-200 hover:ring-slate-300 active:cursor-grabbing">
             <div className="font-medium text-slate-800">${rowLabel(row, entity)}</div>
-            ${cardFacts(entity, row, options, skip).map((t) => html`<div key=${t} className="mt-0.5 truncate text-xs text-slate-500">${t}</div>`)}
-            ${(field.transitions[state] || []).length > 0 && html`<div className="mt-2 flex flex-wrap gap-1">
-              ${field.transitions[state].map((to) => html`<button key=${to} onClick=${(e) => { e.stopPropagation(); onMove(row, field, to); }}
-                className="rounded-md border border-slate-200 px-1.5 py-0.5 text-[11px] text-slate-600 hover:bg-slate-50">→ ${pretty(to)}</button>`)}
-            </div>`}
+            ${cardFacts(entity, row, skip).map((t) => html`<div key=${t} className="mt-0.5 truncate text-xs text-slate-500">${t}</div>`)}
+            ${movesOf(entity, row, me).filter((m) => !m.danger).slice(0, 1).map((m) => html`<button key=${m.key} onClick=${(e) => { e.stopPropagation(); act.start(m, row); }}
+              className="mt-2 rounded-md border border-slate-200 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-50">${m.text}</button>`)}
           </div>`)}
         </div>
       </div>`;
@@ -544,15 +597,7 @@ const MONTH_FMT = new Intl.DateTimeFormat(undefined, { month: "long", year: "num
 const WEEKDAY_FMT = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const TIME_FMT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
-/** A row's short name for a calendar chip: its own name, else who or what it is about (a patient, a doctor). */
-function shortLabel(entity, row, options) {
-  if (entityLabelField(entity)) return rowLabel(row, entity);
-  const ref = entity.fields.find((f) => f.references && f.references !== "User" && row[f.name] != null && options[f.references]);
-  const other = ref && (options[ref.references] || []).find((o) => o.id === row[ref.name]);
-  return other ? rowLabel(other, ref.references) : `${title(entity.name)} #${row.id}`;
-}
-
-function CalendarView({ entity, field, options, tick, onOpen, toast }) {
+function CalendarView({ entity, field, tick, onOpen, toast }) {
   const [rows, setRows] = useState(null);
   const [month, setMonth] = useState(null);
   useEffect(() => {
@@ -575,7 +620,7 @@ function CalendarView({ entity, field, options, tick, onOpen, toast }) {
   const inMonth = dated.filter((r) => rowDay(r, field).startsWith(dayKey(first).slice(0, 7))).sort((a, b) => String(a[field.name]).localeCompare(String(b[field.name])));
   const chip = (r) => html`<button key=${r.id} onClick=${() => onOpen(r)} title=${rowLabel(r, entity)}
     className=${`block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] bg-${ACCENT}-50 text-${ACCENT}-700 hover:bg-slate-100`}>
-    ${field.type === "datetime" ? `${TIME_FMT.format(new Date(r[field.name]))} ` : ""}${shortLabel(entity, r, options)}</button>`;
+    ${field.type === "datetime" ? `${TIME_FMT.format(new Date(r[field.name]))} ` : ""}${rowLabel(r, entity).split(" · ").slice(0, 2).join(" · ")}</button>`;
   return html`<div className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
     <div className="mb-3 flex items-center gap-2">
       <h2 className="text-lg font-semibold">${MONTH_FMT.format(first)}</h2>
@@ -611,35 +656,237 @@ function csvCell(value) {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
+// ---------------------------------------------------------------------------- what can be done with a row
+
+/** May this person create rows here, or change this one? The server checks it again. */
+function canWrite(entity, me, row) {
+  if (!CFG.auth) return true;
+  if (!me) return false;
+  if (me.is_admin) return true;
+  if (entity.access === "admin" || (entity.roles.length && !entity.roles.includes(me.role))) return false;
+  return !(entity.access === "owner" && row && row.owner_id !== me.id);
+}
+
+const BAD_STATE = /cancel|reject|no_?show|lost|void|fail|withdr|expired|refund|disput|declin|suspend|block|inactive|archiv|terminated/;
+
+/** Is this action the payment of something that is still due on this row? */
+const OWED = /amount_due|balance_due|outstanding|owed|owing|fines_due|(^|_)due$/;
+const owes = (a, row) => a.direction === "subtract" && OWED.test(a.field || "") && Number(row[a.field]) > 0;
+
+/** Cancelling, voiding, removing: asked about first, and never the main button. */
+const isDangerous = (a) => (a.moves_to ? BAD_STATE.test(a.moves_to.state) : DESTRUCTIVE.test(a.name));
+
+/** The states a row normally goes through, e.g. pending, paid, shipped, delivered. */
+function mainPath(field) {
+  let best = [];
+  const walk = (state, path) => {
+    path = [...path, state];
+    if (path.length > best.length) best = path;
+    if (path.length < 10) for (const next of field.transitions[state] || []) if (!path.includes(next) && !BAD_STATE.test(next)) walk(next, path);
+  };
+  walk(field.choices[0], []);
+  return best;
+}
+
+const isFinal = (field, state) => !(field.transitions[state] || []).length;
+
+/** Everything this person can do with a row now, the most likely step first. A status that an action takes
+ * care of is only changed through that action, so its rules always apply. */
+function movesOf(entity, row, me) {
+  const actions = entity.actions.filter((a) => a.path.startsWith("/{item_id}"));
+  const handled = new Set(actions.filter((a) => a.moves_to).map((a) => `${a.moves_to.field}:${a.moves_to.state}`));
+  // Forward on the normal path first, then things that do not change the status, then steps back.
+  const rank = (name, to) => {
+    const machine = entity.fields.find((f) => f.name === name);
+    const path = machine && machine.transitions && machine.choices.length ? mainPath(machine) : [];
+    return path.indexOf(to) > path.indexOf(row[name]) ? 0 : 2;
+  };
+  const out = actions.filter((a) => allowed(a, row, me))
+    .map((a) => ({ key: a.name, text: title(a.name), action: a, danger: isDangerous(a), rank: a.moves_to ? rank(a.moves_to.field, a.moves_to.state) : owes(a, row) ? -1 : 1 }));
+  if (canWrite(entity, me, row))
+    for (const f of entity.fields.filter((f) => f.transitions && Object.keys(f.transitions).length))
+      for (const to of f.transitions[row[f.name]] || [])
+        if (!handled.has(`${f.name}:${to}`)) out.push({ key: `${f.name}:${to}`, text: `Mark as ${pretty(to)}`, field: f, to, danger: BAD_STATE.test(to), rank: rank(f.name, to) });
+  return out.sort((a, b) => a.danger - b.danger || a.rank - b.rank);
+}
+
+function Confirm({ text, yes, onYes, onClose }) {
+  return html`<div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/30 p-4" onClick=${(e) => { e.stopPropagation(); onClose(); }}>
+    <div role="dialog" aria-label="Please confirm" onClick=${(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl bg-white p-6 text-left shadow-2xl">
+      <p className="font-medium text-slate-800">${text}</p>
+      <div className="mt-5 flex justify-end gap-2">
+        <${Button} kind="ghost" onClick=${onClose}>Keep it</${Button}>
+        <${Button} kind="red" onClick=${() => { onClose(); onYes(); }}>${yes}</${Button}>
+      </div>
+    </div>
+  </div>`;
+}
+
+/** Actions, status changes, edit and delete for a row, with the forms and questions they need.
+ * Used by the lists and by the page of one record. */
+function useRowActions({ entity, me, toast, reload, onDeleted }) {
+  const [dialog, setDialog] = useState(null);
+  const close = () => setDialog(null);
+  async function send(done, call) {
+    try {
+      const data = await call();
+      toast(typeof done === "function" ? done(data) : done);
+      reload();
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+  function run(action, row) {
+    if ((action.inputs || []).length) return setDialog({ kind: "form", action, row });  // ask for its inputs first
+    const path = `${entity.table}${action.path.replace("{item_id}", row ? row.id : "")}`;
+    const go = () => send((data) => outcome(action, entity, data), async () => (await api(action.method, path, action.method === "POST" ? {} : undefined)).data);
+    if (!isDangerous(action)) return go();
+    setDialog({ kind: "confirm", text: `${title(action.name)}: ${row ? rowLabel(row, entity) : labelOf(entity).toLowerCase()}?`, yes: title(action.name), go });
+  }
+  const move = (row, field, to) => send(`${rowLabel(row, entity)} is now ${pretty(to)}`, () => api("PATCH", `${entity.table}/${row.id}`, { [field.name]: to }));
+  const start = (item, row) => (item.action ? run(item.action, row) : move(row, item.field, item.to));
+  const edit = (row, preset) => setDialog({ kind: "edit", row, preset });
+  const remove = (row) => setDialog({
+    kind: "confirm", text: `Delete ${rowLabel(row, entity)}? This cannot be undone.`, yes: "Delete",
+    go: async () => {
+      try {
+        await api("DELETE", `${entity.table}/${row.id}`);
+        toast(`${nameOf(entity)} deleted`);
+        (onDeleted || reload)();
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    },
+  });
+  const done = () => { close(); reload(); };
+  const dialogs = !dialog ? null
+    : dialog.kind === "form" ? html`<${ActionForm} entity=${entity} action=${dialog.action} row=${dialog.row} me=${me} toast=${toast} onClose=${close} onDone=${done} />`
+    : dialog.kind === "edit" ? html`<${Drawer} entity=${entity} row=${dialog.row} preset=${dialog.preset} me=${me} toast=${toast} onClose=${close} onSaved=${done} />`
+    : html`<${Confirm} text=${dialog.text} yes=${dialog.yes} onYes=${dialog.go} onClose=${close} />`;
+  return { run, move, start, edit, remove, dialogs };
+}
+
+/** A "⋯" button with everything that is not the main step. It floats above tables that scroll. */
+function Menu({ items }) {
+  const [at, setAt] = useState(null);
+  useEffect(() => {
+    if (!at) return;
+    const close = () => setAt(null);
+    const key = (e) => e.key === "Escape" && close();
+    addEventListener("click", close);
+    addEventListener("scroll", close, true);
+    addEventListener("keydown", key);
+    return () => { removeEventListener("click", close); removeEventListener("scroll", close, true); removeEventListener("keydown", key); };
+  }, [at]);
+  if (!items.length) return null;
+  const open = (e) => {
+    e.stopPropagation();
+    if (at) return setAt(null);
+    const box = e.currentTarget.getBoundingClientRect();
+    const height = items.length * 36 + 12;
+    setAt({ right: innerWidth - box.right, top: box.bottom + height > innerHeight ? Math.max(8, box.top - height - 4) : box.bottom + 4 });
+  };
+  return html`<span className="inline-block">
+    <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded=${!!at} onClick=${open}
+      className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800">⋯</button>
+    ${at && html`<div role="menu" style=${{ position: "fixed", right: at.right, top: at.top }} className="z-40 min-w-[170px] rounded-xl bg-white p-1.5 text-left text-sm shadow-xl ring-1 ring-slate-200">
+      ${items.map((i) => html`<button type="button" role="menuitem" key=${i.key} onClick=${(e) => { e.stopPropagation(); setAt(null); i.onClick(); }}
+        className=${`block w-full rounded-lg px-3 py-2 text-left ${i.danger ? "text-rose-600 hover:bg-rose-50" : "text-slate-700 hover:bg-slate-100"}`}>${i.text}</button>`)}
+    </div>`}
+  </span>`;
+}
+
+function rowMenu(entity, row, me, act, rest) {
+  return [
+    ...rest.map((m) => ({ key: m.key, text: m.text, danger: m.danger, onClick: () => act.start(m, row) })),
+    ...(canWrite(entity, me, row) ? [
+      { key: "edit", text: "Edit", onClick: () => act.edit(row) },
+      { key: "delete", text: "Delete", danger: true, onClick: () => act.remove(row) },
+    ] : []),
+  ];
+}
+
+/** The value of a field in a table or on a record's page: linked rows by name. */
+function Value({ entity, field, row, link }) {
+  const value = row[field.name];
+  if (!field.references) return display(value, field, entity.name);
+  if (value === null || value === undefined) return display(null);
+  const other = REFS[field.references] && REFS[field.references].get(value);
+  const text = other ? rowLabel(other, field.references) : `${nameOf(field.references)} #${value}`;
+  const target = entityByName[field.references];
+  return link && target ? html`<a href=${`#/${target.table}/${value}`} className=${`font-medium text-${ACCENT}-700 hover:text-${ACCENT}-600`}>${text}</a>` : html`<span className="text-slate-600">${text}</span>`;
+}
+
+const OWNER = { name: "owner_id", type: "int", references: "User" };
+
+/** Rows of one table. A click opens the record; the main step is one button, the rest is in the menu. */
+function Rows({ entity, rows, columns, me, act, sort, onSort, empty }) {
+  const sortable = (f) => onSort && !["text", "json"].includes(f.type) && f !== OWNER;
+  return html`<div className="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+    <table className="w-full text-left text-sm">
+      <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+        <tr>${columns.map((f) => html`<th key=${f.name} className="whitespace-nowrap px-4 py-3 font-medium">
+          ${sortable(f) ? html`<button type="button" className="uppercase tracking-wide hover:text-slate-800" onClick=${() => onSort(sort === f.name ? `-${f.name}` : f.name)}>
+            ${pretty(f === OWNER ? "owner" : f.name)}${sort === f.name ? " ↑" : sort === `-${f.name}` ? " ↓" : ""}</button>` : pretty(f === OWNER ? "owner" : f.name)}</th>`)}<th></th></tr>
+      </thead>
+      <tbody>
+        ${rows.length === 0 && html`<tr><td colSpan=${columns.length + 1} className="px-4 py-12 text-center text-slate-400">${empty}</td></tr>`}
+        ${rows.map((row) => {
+          const [main, ...rest] = movesOf(entity, row, me);
+          const first = main && !main.danger ? main : null;
+          return html`<tr key=${row.id} onClick=${() => (location.hash = `#/${entity.table}/${row.id}`)} className="cursor-pointer border-t border-slate-100 hover:bg-slate-50">
+            ${columns.map((f, i) => html`<td key=${f.name} className=${`max-w-[280px] truncate px-4 py-3 ${i === 0 ? "font-medium text-slate-800" : ""} ${formatOf(f, entity.name) === "currency" ? "tabular-nums" : ""}`}>
+              <${Value} entity=${entity} field=${f} row=${row} /></td>`)}
+            <td className="whitespace-nowrap px-4 py-2 text-right" onClick=${(e) => e.stopPropagation()}>
+              ${first && html`<${Button} small kind="outline" onClick=${() => act.start(first, row)}>${first.text}</${Button}>`}
+              <${Menu} items=${rowMenu(entity, row, me, act, first ? rest : main ? [main, ...rest] : [])} />
+            </td>
+          </tr>`;
+        })}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+const columnsOf = (entity, me, skip) => [
+  ...entity.fields.filter((f) => f.type !== "text" && f.type !== "json" && f.name !== skip).slice(0, 6),
+  ...(entity.access === "owner" && me && me.is_admin && !entity.fields.some((f) => f.references === "User") ? [OWNER] : []),
+];
+
+// ---------------------------------------------------------------------------- a list
+
 function EntityPage({ entity, me, toast }) {
-  const [rows, setRows] = useState([]);
+  const [rows, setRows] = useState(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const [q, setQ] = useState("");
-  const [editing, setEditing] = useState(null);
-  const [acting, setActing] = useState(null);  // an action waiting for its inputs
+  const [sort, setSort] = useState("-id");
+  const [only, setOnly] = useState("");  // one status
   const [live, setLive] = useState(false);
   const [tick, setTick] = useState(0);  // reloads the board and the calendar
   const views = viewsOf(entity);
   const viewKey = `view:${CFG.project}:${entity.name}`;
   const [view, setViewState] = useState(() => (views.includes(localStorage.getItem(viewKey)) ? localStorage.getItem(viewKey) : "table"));
   const setView = (v) => { localStorage.setItem(viewKey, v); setViewState(v); };
-  const options = useOptions(entity, me);
+  const status = statusOf(entity);
   const size = 20;
-  const columns = entity.fields.filter((f) => f.type !== "text").slice(0, 6);
+  useRefs(entity, me, tick);
 
   const load = useCallback(async () => {
-    const params = new URLSearchParams({ skip: page * size, limit: size });
+    const params = new URLSearchParams({ skip: page * size, limit: size, sort });
     if (q && entity.search) params.set("q", q);
+    if (only && status) params.set(status.name, only);
     try {
       const { data, total } = await api("GET", `${entity.table}/?${params}`);
       setRows(data);
       setTotal(Number.isNaN(total) ? data.length : total);
     } catch (e) {
       toast(e.message, "error");
+      setRows((r) => r || []);
     }
     setTick((t) => t + 1);
-  }, [entity, page, q, toast]);
+  }, [entity, page, q, sort, only, status, toast]);
+  const act = useRowActions({ entity, me, toast, reload: load });
 
   useEffect(() => {
     load();
@@ -655,48 +902,11 @@ function EntityPage({ entity, me, toast }) {
     return () => source.close();
   }, [entity, load]);
 
-  async function remove(row) {
-    if (!confirm(`Delete ${rowLabel(row, entity)}?`)) return;
-    try {
-      await api("DELETE", `${entity.table}/${row.id}`);
-      toast(`${title(entity.name)} deleted`);
-      load();
-    } catch (e) {
-      toast(e.message, "error");
-    }
-  }
-
-  async function move(row, field, to) {
-    try {
-      await api("PATCH", `${entity.table}/${row.id}`, { [field.name]: to });
-      toast(`${rowLabel(row, entity)} → ${pretty(to)}`);
-      load();
-    } catch (e) {
-      toast(e.message, "error");
-    }
-  }
-
-  async function run(action, row) {
-    if ((action.inputs || []).length) {
-      setActing({ action, row });  // ask for its inputs first (ActionForm)
-      return;
-    }
-    if (DESTRUCTIVE.test(action.name) && !confirm(`${title(action.name)} ${row ? rowLabel(row, entity) : labelOf(entity).toLowerCase()}?`)) return;
-    const path = `${entity.table}${action.path.replace("{item_id}", row ? row.id : "")}`;
-    try {
-      const { data } = await api(action.method, path, action.method === "POST" ? {} : undefined);
-      toast(`${pretty(action.name)}: ${summary(data)}`);
-      load();
-    } catch (e) {
-      toast(`${pretty(action.name)}: ${e.message}`, "error");
-    }
-  }
-
   async function exportCsv() {
     try {
       const all = await fetchAll(entity.table, 5000);
       const names = ["id", ...entity.fields.map((f) => f.name)];
-      const label = (f, v) => (f && f.references ? rowLabel((options[f.references] || []).find((o) => o.id === v), f.references) || v : v);
+      const label = (f, v) => (f && f.references && REFS[f.references] && REFS[f.references].get(v) ? rowLabel(REFS[f.references].get(v), f.references) : v);
       const lines = [names.map((n) => csvCell(title(n))).join(","),
         ...all.map((r) => names.map((n) => csvCell(label(fieldOf(entity, n), r[n]))).join(","))];
       const link = document.createElement("a");
@@ -710,25 +920,26 @@ function EntityPage({ entity, me, toast }) {
     }
   }
 
-  const machines = entity.fields.filter((f) => f.transitions && Object.keys(f.transitions).length);
-  const itemActions = entity.actions.filter((a) => a.path.startsWith("/{item_id}"));
   const listActions = entity.actions.filter((a) => !a.path.startsWith("/{item_id}") && allowed(a, null, me));
-  // A named transition ("mark paid") replaces the plain "→ paid" button for the same move.
-  const named = new Set(itemActions.filter((a) => a.kind === "transition").map((a) => `${a.field}:${a.target}`));
+  const writer = canWrite(entity, me);
+  const openRow = (row) => (location.hash = `#/${entity.table}/${row.id}`);
+  const about = (UI.entities && UI.entities[entity.name] && UI.entities[entity.name].description) || "";
+  const chip = (value, text) => html`<button key=${value} aria-pressed=${only === value} onClick=${() => { setOnly(value); setPage(0); }}
+    className=${`rounded-full px-3 py-1 text-sm ${only === value ? `bg-${ACCENT}-600 text-white` : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"}`}>${text}</button>`;
 
   return html`<div>
-    <div className="mb-5 flex flex-wrap items-center gap-3">
-      <div>
+    <div className="mb-5 flex flex-wrap items-start gap-3">
+      <div className="min-w-0">
         <h1 className="flex items-center gap-2 text-2xl font-semibold"><span>${iconOf(entity)}</span>${labelOf(entity)}
-          ${entity.realtime && html`<span className=${`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${live ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-            <span className=${`h-1.5 w-1.5 rounded-full ${live ? "animate-pulse bg-emerald-500" : "bg-slate-400"}`}></span>${live ? "Live" : "Offline"}</span>`}
+          ${entity.realtime && live && html`<span title="Changes appear by themselves" className="flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500"></span>Live</span>`}
         </h1>
-        <p className="text-sm text-slate-500">${(UI.entities && UI.entities[entity.name] && UI.entities[entity.name].description) || `${total} record${total === 1 ? "" : "s"}`}</p>
+        <p className="text-sm text-slate-500">${[about, `${number.format(total)} ${only ? pretty(only) : total === 1 ? "record" : "records"}`].filter(Boolean).join(" · ")}</p>
       </div>
-      <div className="ml-auto flex flex-wrap gap-2">
-        ${listActions.map((a) => html`<${Button} key=${a.name} kind="outline" onClick=${() => run(a)}>⚙ ${pretty(a.name)}</${Button}>`)}
-        <${Button} kind="outline" onClick=${exportCsv}>Export CSV</${Button}>
-        <${Button} onClick=${() => setEditing({})}>+ New ${title(entity.name)}</${Button}>
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        ${listActions.map((a) => html`<${Button} key=${a.name} kind="outline" onClick=${() => act.run(a)}>${title(a.name)}</${Button}>`)}
+        ${writer && html`<${Button} onClick=${() => act.edit(null)}>+ New ${nameOf(entity).toLowerCase()}</${Button}>`}
+        <${Menu} items=${[{ key: "csv", text: "Export CSV", onClick: exportCsv }]} />
       </div>
     </div>
     <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -736,94 +947,155 @@ function EntityPage({ entity, me, toast }) {
         ${views.map((v) => html`<button key=${v} role="tab" aria-selected=${view === v} onClick=${() => setView(v)}
           className=${`rounded-md px-3 py-1.5 ${view === v ? "bg-white font-medium text-slate-800 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>${VIEW_NAME[v]}</button>`)}
       </div>`}
-      ${view === "table" && entity.search && html`<input placeholder=${`Search ${pretty(entity.search)}…`} value=${q}
+      ${view === "table" && entity.search && html`<input type="search" aria-label="Search" placeholder=${`Search by ${pretty(entity.search)}…`} value=${q}
         onInput=${(e) => { setQ(e.target.value); setPage(0); }}
-        className="w-full max-w-sm rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400" />`}
+        className="w-64 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400" />`}
+      ${view === "table" && status && html`<div className="flex flex-wrap gap-1.5">${chip("", "All")}${status.choices.map((c) => chip(c, title(c)))}</div>`}
     </div>
-    ${view === "kanban" && html`<${Kanban} entity=${entity} field=${machineOf(entity)} options=${options} tick=${tick}
-      onOpen=${(row) => setEditing(row)} onMove=${move} toast=${toast} />`}
-    ${view === "calendar" && html`<${CalendarView} entity=${entity} field=${whenOf(entity)} options=${options} tick=${tick}
-      onOpen=${(row) => setEditing(row)} toast=${toast} />`}
-    ${view === "table" && html`<div className="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
-      <table className="w-full text-left text-sm">
-        <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-          <tr><th className="px-4 py-3">#</th>${columns.map((f) => html`<th key=${f.name} className="px-4 py-3">${pretty(f.name)}</th>`)}<th></th></tr>
-        </thead>
-        <tbody>
-          ${rows.length === 0 && html`<tr><td colSpan=${columns.length + 2} className="px-4 py-14 text-center text-slate-400">
-            Nothing here yet. <button className=${`font-medium text-${ACCENT}-600`} onClick=${() => setEditing({})}>Create the first ${pretty(entity.name).toLowerCase()}</button>
-          </td></tr>`}
-          ${rows.map((row) => html`<tr key=${row.id} className="border-t border-slate-100 hover:bg-slate-50/60">
-            <td className="px-4 py-3 font-mono text-xs text-slate-400">${row.id}</td>
-            ${columns.map((f) => html`<td key=${f.name} className=${`max-w-[220px] truncate px-4 py-3 ${formatOf(f, entity.name) === "currency" ? "tabular-nums" : ""}`}>
-              ${f.references
-                ? html`<span className="text-slate-600">${rowLabel((options[f.references] || []).find((o) => o.id === row[f.name]), f.references) || (row[f.name] == null ? display(null) : `${title(f.references)} #${row[f.name]}`)}</span>`
-                : display(row[f.name], f, entity.name)}
-            </td>`)}
-            <td className="whitespace-nowrap px-4 py-2 text-right">
-              ${machines.flatMap((f) => (f.transitions[row[f.name]] || []).filter((to) => !named.has(`${f.name}:${to}`))
-                .map((to) => html`<${Button} key=${f.name + to} small kind="outline" onClick=${() => move(row, f, to)}>→ ${pretty(to)}</${Button}>`))}
-              ${itemActions.filter((a) => allowed(a, row, me)).map((a) => html`<${Button} key=${a.name} small kind="outline" onClick=${() => run(a, row)}>${pretty(a.name)}</${Button}>`)}
-              <${Button} small kind="ghost" onClick=${() => setEditing(row)}>Edit</${Button}>
-              <${Button} small kind="danger" onClick=${() => remove(row)}>Delete</${Button}>
-            </td>
-          </tr>`)}
-        </tbody>
-      </table>
-    </div>`}
+    ${view === "kanban" && html`<${Kanban} entity=${entity} field=${machineOf(entity)} me=${me} tick=${tick} act=${act} onOpen=${openRow} toast=${toast} />`}
+    ${view === "calendar" && html`<${CalendarView} entity=${entity} field=${whenOf(entity)} tick=${tick} onOpen=${openRow} toast=${toast} />`}
+    ${view === "table" && (rows === null ? html`<div className="py-14 text-center text-sm text-slate-400">Loading…</div>`
+      : html`<${Rows} entity=${entity} rows=${rows} columns=${columnsOf(entity, me)} me=${me} act=${act} sort=${sort} onSort=${(s) => { setSort(s); setPage(0); }}
+        empty=${q || only ? "Nothing matches. Try another search or status." : writer ? html`Nothing here yet. <button className=${`font-medium text-${ACCENT}-600`} onClick=${() => act.edit(null)}>Create the first one</button>` : "Nothing here yet."} />`)}
     ${view === "table" && total > size && html`<div className="mt-3 flex items-center justify-end gap-2 text-sm text-slate-500">
       <${Button} small kind="outline" disabled=${page === 0} onClick=${() => setPage(page - 1)}>Previous</${Button}>
       <span>${page * size + 1}–${Math.min(total, (page + 1) * size)} of ${total}</span>
       <${Button} small kind="outline" disabled=${(page + 1) * size >= total} onClick=${() => setPage(page + 1)}>Next</${Button}>
     </div>`}
-    ${acting && html`<${ActionForm} entity=${entity} action=${acting.action} row=${acting.row} options=${options} toast=${toast}
-      onClose=${() => setActing(null)} onDone=${() => { setActing(null); load(); }} />`}
-    ${editing && html`<${Drawer} entity=${entity} row=${editing.id ? editing : null} options=${options} toast=${toast}
-      onClose=${() => setEditing(null)} onSaved=${() => { setEditing(null); load(); }} />`}
+    ${act.dialogs}
+  </div>`;
+}
+
+// ---------------------------------------------------------------------------- one record
+
+function Steps({ field, state }) {
+  const path = mainPath(field);
+  const now = path.indexOf(state);
+  if (path.length < 3 || now < 0) return null;
+  return html`<ol aria-label="Progress" className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+    ${path.map((s, i) => html`<li key=${s} aria-current=${i === now ? "step" : undefined} className="flex items-center gap-2">
+      ${i > 0 && html`<span className=${`h-px w-6 ${i <= now ? `bg-${ACCENT}-600` : "bg-slate-200"}`}></span>`}
+      <span className=${`grid h-5 w-5 place-items-center rounded-full font-medium ${i <= now ? `bg-${ACCENT}-600 text-white` : "bg-slate-100 text-slate-400"}`}>${i < now ? "✓" : i + 1}</span>
+      <span className=${i === now ? "font-medium text-slate-800" : "text-slate-500"}>${title(s)}</span></li>`)}
+  </ol>`;
+}
+
+/** Rows of another table that belong to this record, e.g. the invoices of an appointment. */
+function Related({ entity, link, id, me, toast }) {
+  const [data, setData] = useState(null);
+  const [tick, setTick] = useState(0);
+  useRefs(entity, me, tick);
+  const load = useCallback(() => {
+    api("GET", `${entity.table}/?${link.name}=${id}&limit=8&sort=-id`)
+      .then((r) => { setData({ rows: r.data, total: Number.isNaN(r.total) ? r.data.length : r.total }); setTick((t) => t + 1); }, () => setData({ rows: [], total: 0, hidden: true }));
+  }, [entity, link, id]);
+  useEffect(load, [load]);
+  const act = useRowActions({ entity, me, toast, reload: load });
+  const writer = canWrite(entity, me);
+  if (!data || data.hidden || (!data.rows.length && !writer)) return null;
+  return html`<section className="mt-8">
+    <div className="mb-3 flex items-center gap-2">
+      <h2 className="font-semibold text-slate-800">${iconOf(entity)} ${labelOf(entity)} <span className="font-normal text-slate-400">${data.total}</span></h2>
+      ${writer && html`<span className="ml-auto"><${Button} small kind="outline" onClick=${() => act.edit(null, { [link.name]: id })}>+ Add</${Button}></span>`}
+    </div>
+    ${data.rows.length ? html`<${Rows} entity=${entity} rows=${data.rows} columns=${columnsOf(entity, me, link.name).slice(0, 5)} me=${me} act=${act} empty="" />`
+      : html`<p className="rounded-xl bg-white px-4 py-5 text-sm text-slate-400 ring-1 ring-slate-200">None yet.</p>`}
+    ${data.total > data.rows.length && html`<p className="mt-2 text-right text-xs text-slate-400">The newest ${data.rows.length} of ${data.total}</p>`}
+    ${act.dialogs}
+  </section>`;
+}
+
+/** Who changed what, from the audit log (admins). */
+function History({ entity, row, me }) {
+  const [log, setLog] = useState([]);
+  useEffect(() => {
+    if (!FEATURES.includes("audit_log") || !me || !me.is_admin) return;
+    api("GET", `audit_logs/?entity=${entity.name}&row_id=${row.id}&limit=20`).then((r) => setLog(r.data), () => setLog([]));
+  }, [entity, row, me]);
+  const changed = (e) => (e.before && e.after ? entity.fields.filter((f) => f.name in e.after && JSON.stringify(e.before[f.name]) !== JSON.stringify(e.after[f.name]))
+    .map((f) => `${pretty(f.name)}: ${formatText(e.before[f.name], f, entity.name) || "empty"} → ${formatText(e.after[f.name], f, entity.name) || "empty"}`).join(", ") : "");
+  return html`<ul className="mt-3 space-y-3 text-sm">
+    ${log.map((e) => html`<li key=${e.id}><span className="font-medium text-slate-700">${title(e.action)}</span>
+      <span className="text-slate-500"> by ${nameOfUser(e.actor_id)}, ${ago(e.created_at)}</span>
+      ${changed(e) && html`<div className="text-xs text-slate-500">${changed(e)}</div>`}</li>`)}
+    <li className="text-slate-500">Added ${formatDate(row.created_at, "datetime")}</li>
+  </ul>`;
+}
+
+function RecordPage({ entity, id, me, toast }) {
+  const [row, setRow] = useState(null);
+  const [missing, setMissing] = useState(false);
+  useRefs(entity, me, row);
+  const load = useCallback(() => {
+    api("GET", `${entity.table}/${id}`).then((r) => setRow(r.data), (e) => { setMissing(true); if (e.status !== 404) toast(e.message, "error"); });
+  }, [entity, id, toast]);
+  useEffect(load, [load]);
+  const act = useRowActions({ entity, me, toast, reload: load, onDeleted: () => (location.hash = `#/${entity.table}`) });
+  const back = html`<a href=${`#/${entity.table}`} className="text-sm text-slate-500 hover:text-slate-800">← ${labelOf(entity)}</a>`;
+  if (missing) return html`<div>${back}<p className="mt-6 text-slate-500">This record does not exist, or you may not see it.</p></div>`;
+  if (!row) return html`<div>${back}<p className="mt-6 text-sm text-slate-400">Loading…</p></div>`;
+  const moves = movesOf(entity, row, me);
+  const main = moves.filter((m) => !m.danger).slice(0, 2);
+  const status = statusOf(entity);
+  const machine = machineOf(entity);
+  const label = entityLabelField(entity);
+  const children = CFG.entities.flatMap((c) => c.fields.filter((f) => f.references === entity.name).map((f) => [c, f]));
+  const fields = [...entity.fields.filter((f) => f.name !== label && f !== status), ...(entity.access === "owner" && row.owner_id ? [OWNER] : [])];
+  return html`<div>
+    ${back}
+    <div className="mt-3 rounded-xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-400">${nameOf(entity)} #${row.id}</p>
+          <h1 className="mt-1 flex flex-wrap items-center gap-2 text-2xl font-semibold">${rowLabel(row, entity)}${status && row[status.name] && html`<${Badge} text=${row[status.name]} />`}</h1>
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          ${main.map((m, i) => html`<${Button} key=${m.key} kind=${i ? "outline" : "primary"} onClick=${() => act.start(m, row)}>${m.text}</${Button}>`)}
+          <${Menu} items=${rowMenu(entity, row, me, act, moves.filter((m) => !main.includes(m)))} />
+        </div>
+      </div>
+      ${machine && html`<${Steps} field=${machine} state=${row[machine.name]} />`}
+      <div className="mt-6 grid gap-8 border-t border-slate-100 pt-6 lg:grid-cols-3">
+        <dl className="grid content-start gap-x-8 gap-y-4 sm:grid-cols-2 lg:col-span-2">
+          ${fields.map((f) => html`<div key=${f.name} className=${f.type === "text" || f.type === "json" ? "sm:col-span-2" : ""}>
+            <dt className="text-xs text-slate-500">${title(f === OWNER ? "owner" : f.name)}</dt>
+            <dd className="mt-0.5 break-words text-sm text-slate-800">${f.type === "text" ? row[f.name] || display(null) : html`<${Value} entity=${entity} field=${f} row=${row} link=${true} />`}</dd>
+          </div>`)}
+        </dl>
+        <div><h2 className="text-sm font-semibold text-slate-800">History</h2><${History} entity=${entity} row=${row} me=${me} /></div>
+      </div>
+    </div>
+    ${children.map(([c, f]) => html`<${Related} key=${`${c.name}.${f.name}`} entity=${c} link=${f} id=${row.id} me=${me} toast=${toast} />`)}
+    ${act.dialogs}
   </div>`;
 }
 
 // ---------------------------------------------------------------------------- getting started
 
 // A few things worth trying, worked out from the design: first steps for someone who has never seen the app.
-function gettingStarted() {
+function gettingStarted(me) {
   const tips = [];
-  const first = CFG.entities[0];
-  if (first) tips.push(`Open ${labelOf(first)} and add one with the “New” button.`);
-  for (const e of CFG.entities) {
-    const machine = e.fields.find((f) => f.transitions && Object.keys(f.transitions).length);
-    if (machine) {
-      const [from, targets] = Object.entries(machine.transitions)[0];
-      tips.push(`In ${labelOf(e)}, move a row from “${from}” to “${targets[0]}” with its → button. Moves that are not allowed are refused.`);
-      break;
-    }
-  }
-  for (const e of CFG.entities) {
-    const action = e.actions[0];
-    if (action) {
-      tips.push(`Try “${pretty(action.name)}” on a row of ${labelOf(e)}${action.description ? `: ${action.description}` : ""}.`);
-      break;
-    }
-  }
-  if (CFG.entities.some((e) => e.realtime)) tips.push("Open the app in two tabs: changes in one show up live in the other.");
-  if (SIGNUP_ROLES.length) tips.push(`Sign out and press “${title(SIGNUP_ROLES[0])}” on the sign-in page to see what ${aOrAn(pretty(SIGNUP_ROLES[0]))} can and cannot do.`);
-  return tips.slice(0, 5);
+  const busy = CFG.entities.find((e) => machineOf(e) && e.actions.some((a) => a.moves_to && allowed(a, null, me))) || CFG.entities.find(machineOf);
+  if (busy) tips.push(html`Open <a href=${`#/${busy.table}`} className=${`font-medium text-${ACCENT}-700`}>${labelOf(busy)}</a>, click a row to see everything about it, and use its button to move it one step on.`);
+  const own = CFG.entities.find((e) => canWrite(e, me));
+  if (own) tips.push(html`Add something with “+ New” in <a href=${`#/${own.table}`} className=${`font-medium text-${ACCENT}-700`}>${labelOf(own)}</a>.`);
+  if (DEMO && (DEMO.accounts || []).length > 1) tips.push("Change “View as” in the menu to see the app as another person. Everyone sees only what their role allows.");
+  else if (SIGNUP_ROLES.length) tips.push(`Sign up as ${aOrAn(pretty(SIGNUP_ROLES[0]))} to see what they can and cannot do.`);
+  if (CFG.entities.some((e) => e.realtime)) tips.push("Open the app in two tabs: a change in one shows up in the other by itself.");
+  return tips;
 }
 
-function GettingStarted() {
+function GettingStarted({ me }) {
   const key = `guide-hidden:${CFG.project}`;
   const [hidden, setHidden] = useState(localStorage.getItem(key) === "1");
-  const tips = useMemo(gettingStarted, []);
+  const tips = gettingStarted(me);
   if (hidden || !tips.length) return null;
   return html`<div className=${`mb-6 rounded-xl bg-${ACCENT}-50 p-5 ring-1 ring-slate-200`}>
     <div className="flex items-start justify-between gap-4">
-      <div>
-        <div className="font-semibold text-slate-800">Getting started</div>
-        <div className="text-sm text-slate-600">The app already has sample data. A few things to try:</div>
-      </div>
+      <div className="font-semibold text-slate-800">Getting started</div>
       <button onClick=${() => { localStorage.setItem(key, "1"); setHidden(true); }} className="text-sm text-slate-500 hover:text-slate-700">Hide</button>
     </div>
-    <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-slate-700">
+    <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-slate-700">
       ${tips.map((t, i) => html`<li key=${i}>${t}</li>`)}
     </ol>
   </div>`;
@@ -916,62 +1188,119 @@ function overTime(rows, field) {
   }));
 }
 
-function Dashboard({ toast }) {
-  const [values, setValues] = useState({});
+const DUE = /due|deadline|expir|return_by|renew/;
+const STOCK = /(^|_)(stock|available|on_hand|remaining|quantity_left)(_|$)/;
+
+/** Things someone should look at, worked out from the data: late, forgotten, in trouble, nearly out of stock. */
+function attention(tables, today) {
+  const out = [];
+  for (const e of CFG.entities) {
+    const machine = machineOf(e);
+    const due = e.fields.find((f) => (f.type === "date" || f.type === "datetime") && DUE.test(f.name));
+    const when = whenOf(e);
+    const ahead = when && when !== due && tables[e.name].some((r) => r[when.name] && rowDay(r, when) > today);
+    const owed = e.fields.find((f) => (f.type === "decimal" || f.type === "float") && OWED.test(f.name));
+    const stock = entityLabelField(e) && e.fields.find((f) => f.type === "int" && STOCK.test(f.name));
+    for (const row of tables[e.name]) {
+      const state = machine && row[machine.name];
+      const open = machine && !isFinal(machine, state) && !BAD_STATE.test(state);
+      const add = (rank, tag, color, why) => out.push({ e, row, rank, tag, color, why });
+      if (machine && /disput|fail|critical|blocked/.test(state) && !isFinal(machine, state)) add(0, pretty(state), "red", "needs a decision");
+      else if (open && due && row[due.name] && rowDay(row, due) < today) add(1, "Overdue", "red", `since ${formatDate(row[due.name], "date")}`);
+      else if (open && ahead && state === machine.choices[0] && row[when.name] && rowDay(row, when) < today) add(2, `Still ${pretty(state)}`, "amber", formatDate(row[when.name], when.type));
+      else if (owed && Number(row[owed.name]) > 0 && (!machine || open) && Date.now() - new Date(row.created_at) > 14 * 86400000) add(2, "Unpaid", "amber", `${formatText(row[owed.name], owed, e.name)} open, added ${ago(row.created_at)}`);
+      else if (stock && row[stock.name] !== null && row[stock.name] <= 5) add(3, row[stock.name] > 0 ? "Low" : "None left", row[stock.name] > 0 ? "amber" : "red", `${pretty(stock.name)}: ${row[stock.name]}`);
+    }
+  }
+  return out.sort((a, b) => a.rank - b.rank);
+}
+
+/** "today", "tomorrow", "in 5 days". */
+function until(row, when) {
+  const days = Math.round((new Date(`${rowDay(row, when)}T00:00:00`) - new Date(`${dayKey(new Date())}T00:00:00`)) / 86400000);
+  return days <= 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
+}
+
+function upcoming(tables) {
+  const now = Date.now();
+  return CFG.entities.flatMap((e) => {
+    const when = whenOf(e);
+    if (!when || DUE.test(when.name)) return [];
+    return tables[e.name].filter((r) => r[when.name] && new Date(r[when.name]) >= now && !(statusOf(e) && BAD_STATE.test(r[statusOf(e).name])))
+      .map((row) => ({ e, row, at: new Date(row[when.name]), when }));
+  }).sort((a, b) => a.at - b.at);
+}
+
+function Panel({ title: heading, note, items, empty }) {
+  return html`<section className="mb-4 break-inside-avoid rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+    <h2 className="font-semibold text-slate-800">${heading}</h2>
+    ${note && html`<p className="text-xs text-slate-500">${note}</p>`}
+    ${items.length === 0 ? html`<p className="mt-4 text-sm text-slate-400">${empty}</p>`
+      : html`<ul className="mt-3 divide-y divide-slate-100">${items.map((i) => html`<li key=${`${i.e.name}${i.row.id}`}>
+        <a href=${`#/${i.e.table}/${i.row.id}`} className="flex items-center gap-3 py-2.5 text-sm hover:text-slate-600">
+          <span className="w-5 shrink-0 text-center">${iconOf(i.e)}</span>
+          <span className="min-w-0 flex-1"><span className="block truncate font-medium text-slate-800">${rowLabel(i.row, i.e)}</span>
+            <span className="block truncate text-xs text-slate-500">${i.text}</span></span>
+          ${i.tag && html`<span className=${`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${BADGE[i.color]}`}>${i.tag}</span>`}
+        </a></li>`)}</ul>`}
+  </section>`;
+}
+
+function Dashboard({ me, toast }) {
+  const [tables, setTables] = useState(null);
   const cards = (UI.dashboard && UI.dashboard.length ? UI.dashboard : CFG.entities.slice(0, 4).map((e) => ({ title: labelOf(e), entity: e.name })))
     .filter((c) => entityByName[c.entity]);
   const kindOf = (card) => card.chart || (card.over_time ? "line" : card.group_by ? "bar" : "number");
   useEffect(() => {
     (async () => {
+      const [users, ...lists] = await Promise.all([people(me), ...CFG.entities.map((e) => fetchAll(e.table).catch(() => []))]);
+      REFS.User = new Map(users.map((u) => [u.id, u]));
       const out = {};
-      const rowsOf = {};  // one fetch per table, shared by its cards
-      for (const [i, card] of cards.entries()) {
-        const e = entityByName[card.entity];
-        try {
-          if (card.group_by || card.over_time) {
-            rowsOf[e.table] = rowsOf[e.table] || await fetchAll(e.table);
-            if (card.over_time) out[i] = overTime(rowsOf[e.table], fieldOf(e, card.over_time) || { name: card.over_time, type: "date" });
-            else {
-              const counts = {};
-              for (const row of rowsOf[e.table]) counts[row[card.group_by]] = (counts[row[card.group_by]] || 0) + 1;
-              out[i] = counts;
-            }
-          } else {
-            const { data, total } = await api("GET", `${e.table}/?limit=1`);
-            out[i] = Number.isNaN(total) ? data.length : total;
-          }
-        } catch (err) {
-          out[i] = "–";
-        }
-      }
-      setValues(out);
-    })();
-  }, []);
-  return html`<div>
-    <h1 className="text-2xl font-semibold">Welcome to ${APP_NAME}</h1>
+      CFG.entities.forEach((e, i) => { out[e.name] = lists[i]; REFS[e.name] = new Map(lists[i].map((r) => [r.id, r])); });
+      setTables(out);
+    })().catch((e) => toast(e.message, "error"));
+  }, [me, toast]);
+  const persona = me && !me.is_admin && DEMO && (DEMO.accounts || []).find((a) => a.email === me.email);
+  const head = html`<div>
+    <h1 className="text-2xl font-semibold">${persona ? `Hello, ${persona.name.split(" ")[0]}` : `Welcome to ${APP_NAME}`}</h1>
     <p className="mb-6 text-sm text-slate-500">${UI.tagline || CFG.description || ""}</p>
-    <${GettingStarted} />
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      ${cards.map((card, i) => {
-        const kind = kindOf(card);
-        const value = values[i];
-        const wide = kind !== "number";
-        return html`<a key=${i} href=${`#/${entityByName[card.entity].table}`} data-chart=${kind}
-          className=${`rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200 transition hover:shadow-md ${wide ? "sm:col-span-2" : ""}`}>
-          <div className="text-sm text-slate-500">${card.title}</div>
-          ${value === undefined ? html`<div className="mt-2 text-3xl font-semibold tracking-tight text-slate-300">…</div>`
-            : value === "–" ? html`<div className="mt-2 text-3xl font-semibold tracking-tight">–</div>`
-            : kind === "line" ? html`<${Trend} points=${value} />`
-            : kind === "donut" && typeof value === "object" ? html`<${Donut} counts=${value} />`
-            : typeof value === "object" ? html`<${Bars} counts=${value} />`
-            : html`<div className="mt-2 text-3xl font-semibold tracking-tight">${number.format(value)}</div>`}
+    <${GettingStarted} me=${me} />
+  </div>`;
+  if (!tables) return html`<div>${head}<p className="py-10 text-center text-sm text-slate-400">Loading…</p></div>`;
+  const week = Date.now() - 7 * 86400000;
+  const numbers = cards.filter((c) => kindOf(c) === "number");
+  const charts = cards.filter((c) => kindOf(c) !== "number");
+  const urgent = attention(tables, dayKey(new Date())).map((i) => ({ ...i, text: `${nameOf(i.e)} · ${i.why}` }));
+  const next = upcoming(tables).map((i) => ({ ...i, text: `${nameOf(i.e)} ${until(i.row, i.when)}` }));
+  const recent = CFG.entities.filter((e) => !/(Item|Line)$/.test(e.name)).flatMap((e) => tables[e.name].map((row) => ({ e, row, at: new Date(row.created_at) }))).sort((a, b) => b.at - a.at).slice(0, 6)
+    .map((i) => ({ ...i, text: `${nameOf(i.e)} added ${ago(i.row.created_at)}`, ...(statusOf(i.e) && i.row[statusOf(i.e).name] ? { tag: pretty(i.row[statusOf(i.e).name]), color: colorName(i.row[statusOf(i.e).name]) } : {}) }));
+  const counts = (card) => tables[card.entity].reduce((out, r) => ({ ...out, [r[card.group_by]]: (out[r[card.group_by]] || 0) + 1 }), {});
+  return html`<div>
+    ${head}
+    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      ${numbers.map((card, i) => {
+        const fresh = tables[card.entity].filter((r) => new Date(r.created_at) >= week).length;
+        return html`<a key=${i} href=${`#/${entityByName[card.entity].table}`} data-chart="number" className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200 transition hover:shadow-md">
+          <div className="truncate text-sm text-slate-500">${card.title}</div>
+          <div className="mt-1 text-3xl font-semibold tracking-tight">${number.format(tables[card.entity].length)}</div>
+          <div className="mt-1 text-xs text-slate-500">${fresh ? `${fresh} new this week` : "None new this week"}</div>
         </a>`;
       })}
+      <div className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+        <div className="text-sm text-slate-500">Needs attention</div>
+        <div className=${`mt-1 text-3xl font-semibold tracking-tight ${urgent.length ? "text-rose-600" : "text-emerald-600"}`}>${urgent.length}</div>
+        <div className="mt-1 text-xs text-slate-500">${urgent.length ? "Listed below" : "All in order"}</div>
+      </div>
     </div>
-    <div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      ${CFG.entities.map((e) => html`<a key=${e.name} href=${`#/${e.table}`} className="flex items-center gap-3 rounded-xl bg-white p-4 ring-1 ring-slate-200 hover:ring-slate-300">
-        <span className="text-xl">${iconOf(e)}</span>
-        <div><div className="font-medium">${labelOf(e)}</div><div className="text-xs text-slate-500">${e.fields.length} fields${e.actions.length ? ` · ${e.actions.length} actions` : ""}${e.realtime ? " · live" : ""}</div></div>
+    <div className="mt-4 gap-4 lg:columns-2">
+      ${urgent.length > 0 && html`<${Panel} title="Needs attention" note=${urgent.length > 6 ? `The first 6 of ${urgent.length}` : ""} items=${urgent.slice(0, 6)} empty="" />`}
+      ${next.length > 0 && html`<${Panel} title="Coming up" items=${next.slice(0, 6)} empty="" />`}
+      <${Panel} title="Recently added" items=${recent} empty="Nothing yet." />
+      ${charts.map((card, i) => html`<a key=${`c${i}`} href=${`#/${entityByName[card.entity].table}`} data-chart=${kindOf(card)}
+        className="mb-4 block break-inside-avoid rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200 transition hover:shadow-md">
+        <div className="font-semibold text-slate-800">${card.title}</div>
+        ${kindOf(card) === "line" ? html`<${Trend} points=${overTime(tables[card.entity], fieldOf(entityByName[card.entity], card.over_time) || { name: card.over_time, type: "date" })} />`
+          : kindOf(card) === "donut" ? html`<${Donut} counts=${counts(card)} />` : html`<${Bars} counts=${counts(card)} />`}
       </a>`)}
     </div>
   </div>`;
@@ -979,25 +1308,34 @@ function Dashboard({ toast }) {
 
 // ---------------------------------------------------------------------------- audit log (admins)
 
-function AuditPage({ toast }) {
+function AuditPage({ me, toast }) {
   const [rows, setRows] = useState([]);
   useEffect(() => {
-    api("GET", "audit_logs/?limit=100").then((r) => setRows(r.data), (e) => toast(e.message, "error"));
-  }, [toast]);
+    (async () => {
+      REFS.User = new Map((await people(me)).map((u) => [u.id, u]));
+      setRows((await api("GET", "audit_logs/?limit=100")).data);
+    })().catch((e) => toast(e.message, "error"));
+  }, [me, toast]);
   return html`<div>
     <h1 className="text-2xl font-semibold">Audit log</h1>
     <p className="mb-5 text-sm text-slate-500">Every change, who made it and when. Entries cannot be edited or deleted.</p>
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <div className="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
       <table className="w-full text-left text-sm">
-        <thead className="border-b border-slate-200 text-slate-500"><tr>
-          ${["When", "User", "Action", "Record"].map((h) => html`<th key=${h} className="px-4 py-2 font-medium">${h}</th>`)}
+        <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr>
+          ${["When", "Who", "Action", "Record"].map((h) => html`<th key=${h} className="px-4 py-3 font-medium">${h}</th>`)}
         </tr></thead>
-        <tbody>${rows.map((r) => html`<tr key=${r.id} className="border-b border-slate-100">
-          <td className="px-4 py-2 text-slate-500">${formatDate(r.created_at, "datetime")}</td>
-          <td className="px-4 py-2">${r.actor_id ?? "—"}</td>
-          <td className="px-4 py-2"><${Badge} text=${r.action} /></td>
-          <td className="px-4 py-2">${r.entity}${r.row_id ? ` #${r.row_id}` : ""}</td>
-        </tr>`)}</tbody>
+        <tbody>
+          ${rows.length === 0 && html`<tr><td colSpan="4" className="px-4 py-12 text-center text-slate-400">No changes yet. Edit something and it appears here.</td></tr>`}
+          ${rows.map((r) => {
+            const e = entityByName[r.entity];
+            const text = `${nameOf(r.entity)}${r.row_id ? ` #${r.row_id}` : ""}`;
+            return html`<tr key=${r.id} className="border-t border-slate-100">
+              <td className="px-4 py-3 text-slate-500">${formatDate(r.created_at, "datetime")}</td>
+              <td className="px-4 py-3">${nameOfUser(r.actor_id)}</td>
+              <td className="px-4 py-3"><${Badge} text=${r.action} /></td>
+              <td className="px-4 py-3">${e && r.row_id && r.action !== "delete" ? html`<a className=${`text-${ACCENT}-700 hover:text-${ACCENT}-600`} href=${`#/${e.table}/${r.row_id}`}>${text}</a>` : text}</td>
+            </tr>`;
+          })}</tbody>
       </table>
     </div>
   </div>`;
@@ -1008,18 +1346,30 @@ function AuditPage({ toast }) {
 function useRoute() {
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
-    const on = () => setHash(location.hash);
+    const on = () => { setHash(location.hash); scrollTo(0, 0); };
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);
-  return hash.replace(/^#\/?/, "");
+  return hash.replace(/^#\/?/, "").split("/");
+}
+
+/** See the app as someone else: one of the demo accounts (dev and the live preview only). */
+function ViewAs({ me, onSwitch }) {
+  if (!DEMO || !DEMO.accounts || DEMO.accounts.length < 2) return null;
+  const known = DEMO.accounts.some((a) => a.email === me.email);
+  return html`<label className="block text-xs text-slate-500">View as
+    <select aria-label="View as" value=${me.email} onChange=${(e) => onSwitch(e.target.value)}
+      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-700">
+      ${!known && html`<option value=${me.email}>${me.email}</option>`}
+      ${DEMO.accounts.map((a) => html`<option key=${a.email} value=${a.email}>${a.role === "admin" ? "Admin" : `${title(a.role)}: ${a.name}`}</option>`)}
+    </select></label>`;
 }
 
 function App() {
   const [me, setMe] = useState(null);
   const [ready, setReady] = useState(!CFG.auth);
   const [toasts, toast] = useToasts();
-  const route = useRoute();
+  const [route, id] = useRoute();
   const entity = useMemo(() => CFG.entities.find((e) => e.table === route), [route]);
 
   useEffect(() => {
@@ -1036,37 +1386,51 @@ function App() {
     setRefresh("");
     setMe(null);
   };
+  const switchTo = (email) => signIn(email, DEMO.password).then((next) => {
+    for (const key of Object.keys(REFS)) delete REFS[key];  // names someone else may not see
+    setMe(next);
+    toast(`You now see the app as ${next.is_admin ? "an admin" : aOrAn(pretty(next.role || "user"))}`);
+  }, (e) => toast(e.message, "error"));
+  const account = me && DEMO && (DEMO.accounts || []).find((a) => a.email === me.email);
 
-  const nav = (href, active, icon, text) => html`<a href=${href} className=${`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm ${
+  const nav = (href, active, icon, text) => html`<a href=${href} aria-current=${active ? "page" : undefined} className=${`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm ${
     active ? `bg-${ACCENT}-50 font-medium text-${ACCENT}-700` : "text-slate-600 hover:bg-slate-100"}`}><span className="w-5 text-center">${icon}</span>${text}</a>`;
 
   return html`<div className="flex min-h-screen">
-    <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white p-4 md:flex">
-      <div className="mb-6 flex items-center gap-2.5 px-2">
-        <div className=${`grid h-8 w-8 place-items-center rounded-lg bg-${ACCENT}-600 font-bold text-white`}>${APP_NAME[0]}</div>
-        <span className="truncate font-semibold">${APP_NAME}</span>
-      </div>
+    <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white p-4 md:flex">
+      <a href="#/" className="mb-6 flex items-center gap-2.5 px-2">
+        <div className=${`grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-${ACCENT}-600 font-bold text-white`}>${APP_NAME[0]}</div>
+        <span className="font-semibold leading-tight">${APP_NAME}</span>
+      </a>
       <nav className="space-y-1">
         ${nav("#/", !entity && route !== "audit", "⌂", "Dashboard")}
         ${CFG.entities.map((e) => html`<div key=${e.name}>${nav(`#/${e.table}`, entity === e, iconOf(e), labelOf(e))}</div>`)}
         ${showAudit && nav("#/audit", route === "audit", "🧾", "Audit log")}
       </nav>
-      ${me && html`<div className="mt-auto border-t border-slate-100 pt-4 text-sm">
-        <div className="truncate px-2 text-slate-600">${me.email}</div>
-        ${(me.role || me.is_admin) && html`<div className="px-2 text-xs text-slate-400">${me.is_admin ? "admin" : pretty(me.role)}</div>`}
-        <button className="mt-1 px-2 text-slate-400 hover:text-slate-700" onClick=${signOut}>Sign out</button>
+      ${me && html`<div className="mt-auto space-y-3 border-t border-slate-100 px-2 pt-4 text-sm">
+        <${ViewAs} me=${me} onSwitch=${switchTo} />
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1"><div className="truncate text-slate-700">${account ? account.name : me.email}</div>
+            <div className="text-xs text-slate-400">${me.is_admin ? "Admin" : title(me.role || "user")}</div></div>
+          <button className="text-xs text-slate-500 hover:text-slate-800" onClick=${signOut}>Sign out</button>
+        </div>
       </div>`}
     </aside>
     <main className="min-w-0 flex-1">
-      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-3 md:hidden">
-        <select className="flex-1 rounded-lg border border-slate-200 px-2 py-1.5 text-sm" value=${route} onChange=${(e) => (location.hash = `#/${e.target.value}`)}>
-          <option value="">Dashboard</option>${CFG.entities.map((e) => html`<option key=${e.name} value=${e.table}>${labelOf(e)}</option>`)}
-          ${showAudit && html`<option value="audit">Audit log</option>`}
-        </select>
+      <div className="space-y-2 border-b border-slate-200 bg-white px-4 py-3 md:hidden">
+        <div className="flex items-center gap-2">
+          <select aria-label="Page" className="flex-1 rounded-lg border border-slate-200 px-2 py-1.5 text-sm" value=${route} onChange=${(e) => (location.hash = `#/${e.target.value}`)}>
+            <option value="">Dashboard</option>${CFG.entities.map((e) => html`<option key=${e.name} value=${e.table}>${labelOf(e)}</option>`)}
+            ${showAudit && html`<option value="audit">Audit log</option>`}
+          </select>
+          ${me && html`<button className="px-2 text-sm text-slate-500" onClick=${signOut}>Sign out</button>`}
+        </div>
+        ${me && html`<${ViewAs} me=${me} onSwitch=${switchTo} />`}
       </div>
-      <div className="mx-auto max-w-6xl px-5 py-8">
-        ${entity ? html`<${EntityPage} key=${entity.name} entity=${entity} me=${me} toast=${toast} />`
-          : route === "audit" && showAudit ? html`<${AuditPage} toast=${toast} />` : html`<${Dashboard} toast=${toast} />`}
+      <div key=${me ? me.id : 0} className="mx-auto max-w-6xl px-5 py-8">
+        ${entity && id ? html`<${RecordPage} key=${`${entity.name}/${id}`} entity=${entity} id=${id} me=${me} toast=${toast} />`
+          : entity ? html`<${EntityPage} key=${entity.name} entity=${entity} me=${me} toast=${toast} />`
+          : route === "audit" && showAudit ? html`<${AuditPage} me=${me} toast=${toast} />` : html`<${Dashboard} me=${me} toast=${toast} />`}
       </div>
     </main>
     <${Toasts} toasts=${toasts} />

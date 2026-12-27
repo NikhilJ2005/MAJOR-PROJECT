@@ -216,7 +216,7 @@ class _Generator:
                 "refs": {f.name: f.references for f in e.fields if f.references},
                 "types": {f.name: f.type for f in e.fields},
                 "fixed_dates": [f.name for f in e.fields if _BIRTH.search(f.name) or _FIXED.search(f.name)],
-                "rows": [{"_owner": r.owner, "_created": min(r.day, 0) - 1 - i % 3 if self.kind(e) == "records" or state_field(e) else -40 - i % 90,
+                "rows": [{"_owner": r.owner, "_created": (-1 - i * 5 % 16 if r.day > 0 else r.day - 1 - i % 3) if self.kind(e) == "records" or state_field(e) else -40 - i % 90,
                           **r} for i, r in enumerate(self.rows[e.name])],
             } for e in self.spec.entities],
         }
