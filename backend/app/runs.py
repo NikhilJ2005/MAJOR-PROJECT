@@ -5,6 +5,9 @@ reconnect to the event stream (Last-Event-ID) without affecting the run.
 Graph state is persisted by the checkpointer (SQLite or Postgres), so finished runs can still
 be inspected after a server restart, and interrupted runs continue where they stopped (recover).
 
+Without a queue, MAX_CONCURRENT_RUNS builds run at the same time and the others wait in line: they start by
+themselves, in order, and the page shows their place.
+
 With a queue (RUN_QUEUE=redis, see app/queue.py) the web server only queues runs, and worker
 processes (app/worker.py) build them; a run's events and status then live in Redis, so any web
 server can stream them.
@@ -13,8 +16,10 @@ server can stream them.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -31,6 +36,7 @@ STOP_GRACE_S = 20  # after Stop, a run ends for the user within this many second
 log = logging.getLogger(__name__)
 
 TERMINAL = {"succeeded", "failed", "error"}
+QUEUED = "queued"  # waiting in line for a free builder
 WAITING = "awaiting_approval"  # paused before any code is written, until the user approves the design
 
 
@@ -78,7 +84,7 @@ class Run:
     def active(self) -> bool:
         if self.queue is not None and self.worker is None:  # built by a worker process
             return self.status in ("queued", "running")
-        return self.worker is not None and self.worker.is_alive()
+        return self.local_status == QUEUED or self.worker is not None and self.worker.is_alive()
 
 
 class RunManager:
@@ -90,7 +96,10 @@ class RunManager:
         self.queue = queue
         self.executes = queue is None if executes is None else executes
         self.runs: dict[str, Run] = {}
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._building: set[str] = set()  # runs that hold a builder of this process now
+        self._line: list[tuple[Run, Any]] = []  # runs waiting for one, with the input they start with
+        self._durations: deque[float] = deque([60.0], maxlen=10)  # how long the last builds took
         if queue is not None and not settings.uses_postgres:
             log.warning("RUN_QUEUE=redis without Postgres: web and workers only share runs on one machine")
 
@@ -104,6 +113,18 @@ class RunManager:
         if record is None or record["status"] != "running":
             raise ValueError("this run is not running")
         run = self.get_run(run_id)
+        with self._lock:
+            in_line = next((item for item in self._line if item[0].id == run_id), None)
+            if in_line:
+                self._line.remove(in_line)
+                self._tell_line()
+        if in_line:
+            values = self.graph.get_state(self._config(run_id)).values
+            run.status = "failed"
+            self.store.finish_run(run_id, "failed", values or {})
+            run.emit({"type": "error", "message": "Stopped: stopped by you, before it started."})
+            run.emit({"type": "status", "status": "failed"})
+            return
         if self.waiting_for_approval(run_id) and not (run and run.worker and run.worker.is_alive()):
             values = self.graph.get_state(self._config(run_id)).values
             self.store.finish_run(run_id, "failed", values or {})
@@ -147,7 +168,25 @@ class RunManager:
     def active_count(self) -> int:
         if self.queue is not None and not self.executes:
             return len(self.store.unfinished_runs())
-        return sum(1 for r in self.runs.values() if r.active)
+        return len(self._building)
+
+    def waiting(self) -> int:
+        """Builds waiting for a free builder."""
+        return self.queue.waiting() if self.queue is not None else len(self._line)
+
+    def place_in_line(self, run_id: str) -> dict[str, int] | None:
+        """{"position": 1 = next, "wait_s": a rough guess from the last builds}, or None when it is not waiting."""
+        with self._lock:
+            for i, (run, _) in enumerate(self._line, 1):
+                if run.id == run_id:
+                    average = sum(self._durations) / len(self._durations)
+                    return {"position": i, "wait_s": round(average * math.ceil(i / settings.max_concurrent_runs))}
+        return None
+
+    def _tell_line(self) -> None:
+        """Everybody who waits hears their new place."""
+        for run, _ in self._line:
+            run.emit({"type": "queue", **(self.place_in_line(run.id) or {})})
 
     def get_run(self, run_id: str) -> Run | None:
         """The run, also when another process (a worker) builds it."""
@@ -168,8 +207,6 @@ class RunManager:
     ) -> Run:
         """Start a run; with base_run_id it is a follow-up edit of that version of the project."""
         with self._lock:
-            if self.executes and self.active_count() >= settings.max_concurrent_runs:
-                raise RuntimeError("too many runs in progress, try again shortly")
             base = None
             if base_run_id:
                 values = self.graph.get_state(self._config(base_run_id)).values
@@ -186,7 +223,7 @@ class RunManager:
             self.runs[run.id] = run
             self.store.add_run(run.id, owner_id, prompt, options.get("stack", "fastapi"), project_id, base_run_id)
             if self.executes:
-                self._launch(run, state)
+                self._begin(run, state)
             else:
                 self.queue.push(run.id, state)
                 run.emit({"type": "progress", "node": "parse_spec", "text": "Waiting for a free builder"})
@@ -212,7 +249,7 @@ class RunManager:
                 self.store.finish_run(run.id, "error", snapshot.values or {})
                 continue
             run.emit({"type": "progress", "node": snapshot.next[0], "text": "Resumed after a server restart"})
-            self._launch(run, None)  # None = continue from the checkpoint
+            self._begin(run, None)  # None = continue from the checkpoint
             resumed.append(run.id)
         if resumed:
             log.info("resumed %d interrupted run(s): %s", len(resumed), ", ".join(resumed))
@@ -268,7 +305,7 @@ class RunManager:
             run = self.runs.get(run_id) or self.runs.setdefault(run_id, Run(id=run_id, prompt=record.get("prompt", "")))
             if run.active:
                 raise ValueError("this run is already continuing")
-            self._launch(run, Command(resume=decision))
+            self._begin(run, Command(resume=decision), first=True)  # it already waited once
         else:
             run = self.get_run(run_id)
             self.queue.push(run_id, {"resume": decision})
@@ -299,11 +336,38 @@ class RunManager:
             log.info("queued %d interrupted run(s) again: %s", len(orphans), ", ".join(orphans))
         return orphans
 
+    def _begin(self, run: Run, graph_input: Any, first: bool = False) -> None:
+        """Build this run now, or put it in line when every builder is busy."""
+        with self._lock:
+            if len(self._building) < settings.max_concurrent_runs:
+                self._launch(run, graph_input)
+                return
+            if isinstance(graph_input, dict):  # saved, so a restart does not lose a run that never started
+                self.graph.update_state(self._config(run.id), graph_input, as_node="__start__")
+                graph_input = None  # continue from there
+            run.status = QUEUED
+            self._line.insert(0 if first else len(self._line), (run, graph_input))
+            self._tell_line()
+
     def _launch(self, run: Run, graph_input: Any) -> None:
+        self._building.add(run.id)
         run.status = "running"
         run.emit({"type": "status", "status": "running"})
-        run.worker = threading.Thread(target=self._execute, args=(run, graph_input), daemon=True)
+        run.worker = threading.Thread(target=self._build, args=(run, graph_input), daemon=True)
         run.worker.start()
+
+    def _build(self, run: Run, graph_input: Any) -> None:
+        started = time.monotonic()
+        try:
+            self._execute(run, graph_input)
+        finally:
+            with self._lock:
+                self._building.discard(run.id)
+                if run.status == "succeeded":
+                    self._durations.append(time.monotonic() - started)
+                if self._line and len(self._building) < settings.max_concurrent_runs:
+                    self._launch(*self._line.pop(0))
+                    self._tell_line()
 
     def _execute(self, run: Run, graph_input: Any) -> None:
         config = self._config(run.id)
@@ -390,9 +454,9 @@ class RunManager:
             # Started, but the first checkpoint has not been written yet.
             values = {"prompt": run.prompt, "status": run.status}
         status = run.status if run else values.get("status")
-        if status not in TERMINAL and values.get("status") == "spec_ready" and self.waiting_for_approval(run_id):
+        if status not in TERMINAL and status != QUEUED and values.get("status") == "spec_ready" and self.waiting_for_approval(run_id):
             status = WAITING
-        queued = status == "queued"
+        queued = status == QUEUED
         if queued:  # for the UI a queued run is already running: its first agent just has not started
             status = "running"
         record = self.store.run(run_id) or {}
@@ -405,6 +469,7 @@ class RunManager:
             "prompt": values.get("prompt"),
             "status": status,
             "queued": queued,
+            "line": self.place_in_line(run_id) if queued else None,
             "options": values.get("options"),
             "spec": values.get("spec"),
             "file_plan": values.get("file_plan"),

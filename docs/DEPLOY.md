@@ -26,7 +26,7 @@ between hosts. Builds interrupted by a restart or redeploy resume from their las
 | `RUN_QUEUE`, `REDIS_URL`, `WORKER_CONCURRENCY` | build workers (optional, see below) |
 
 ## Build workers (Redis)
-By default the web server builds every run itself, `MAX_CONCURRENT_RUNS` at a time. With
+By default the web server builds every run itself, `MAX_CONCURRENT_RUNS` at a time (the others wait in line). With
 `RUN_QUEUE=redis` and `REDIS_URL` set, it only **queues** runs, and worker processes
 (`python -m app.worker`, same image) build them, `WORKER_CONCURRENCY` at a time each:
 

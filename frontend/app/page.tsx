@@ -69,18 +69,19 @@ export default function Page() {
 
   return (
     <div className="min-h-screen">
-      <header className="flex h-14 items-center gap-4 border-b border-ink-800 bg-ink-950/90 px-5 backdrop-blur">
+      <header className="flex h-14 items-center gap-2 border-b border-ink-800 bg-ink-950/90 px-4 backdrop-blur sm:gap-4 sm:px-5">
         <button onClick={() => go(null)} aria-label="Home">
           <Logo />
         </button>
-        <span className="text-xs text-ink-500" title="Version of this UI build">v{process.env.NEXT_PUBLIC_UI_VERSION?.split(".")[0]}</span>
-        <div className="ml-auto flex items-center gap-3 text-sm">
-          {config?.fake_llm && <span className="rounded-md bg-signal-400/15 px-2 py-1 text-xs text-signal-300">Offline demo model</span>}
+        <span className="hidden text-xs text-ink-500 sm:inline" title="Version of this UI build">v{process.env.NEXT_PUBLIC_UI_VERSION?.split(".")[0]}</span>
+        <div className="ml-auto flex items-center gap-1.5 whitespace-nowrap text-sm sm:gap-3">
+          {config?.fake_llm && <span className="hidden rounded-md bg-signal-400/15 px-2 py-1 text-xs text-signal-300 sm:inline">Offline demo model</span>}
           {config && !config.llm_enabled && <span className="rounded-md bg-rose-500/15 px-2 py-1 text-xs text-rose-300">No AI provider configured</span>}
-          {config?.provider && config.llm_enabled && !config.fake_llm && <span className="text-xs text-ink-400">Models by {config.provider}</span>}
+          {config?.provider && config.llm_enabled && !config.fake_llm && <span className="hidden text-xs text-ink-400 sm:inline">Models by {config.provider}</span>}
+          <a href="/guide/" target={projectId ? "_blank" : undefined} className="rounded-md px-2 py-1 text-ink-200 hover:bg-ink-800 hover:text-ink-50">Guide</a>
           <HelpMenu inProject={!!projectId} />
           {guest ? (
-            <span className="rounded-md bg-ink-800 px-2 py-1 text-xs text-ink-200" title="A private demo account. Its work is kept in this browser only.">Guest</span>
+            <span className="hidden rounded-md bg-ink-800 px-2 py-1 text-xs text-ink-200 sm:inline" title="A private demo account. Its work is kept in this browser only.">Guest</span>
           ) : (
             <span className="hidden text-ink-300 sm:inline">{user}</span>
           )}
