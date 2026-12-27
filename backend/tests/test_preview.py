@@ -5,6 +5,7 @@ import time
 
 import httpx
 
+from agent import memory
 from agent.codegen import render_project
 from agent.state import ProjectSpec
 from app import preview as preview_module
@@ -89,3 +90,31 @@ def test_unused_apps_sleep_and_the_oldest_are_removed(monkeypatch):
         assert not b.alive and b.workdir.exists() and not a.workdir.exists()
     finally:
         manager.stop_all()
+
+
+def test_a_build_makes_room_on_a_small_server(monkeypatch):
+    """Live apps go to sleep before a build would run out of memory; the one unused for longest goes first."""
+    manager, files = PreviewManager(most=6), render_project(ProjectSpec.model_validate(SHOP))
+    monkeypatch.setattr(memory, "usage", lambda: (400 + 100 * manager.count(), 1000))
+    memory.on_shortage(manager.free)
+    try:
+        a, b, c = (manager.start(name, files) for name in "abc")
+        a.last_used -= 60
+        memory.room_for(300)
+        assert manager.count() == 3  # 300 MB are free: nobody has to sleep
+        memory.room_for(400)
+        assert not a.alive and b.alive and c.alive
+        assert manager.by_key(a.key) is a  # and it wakes as usual
+    finally:
+        memory.on_shortage(None)
+        manager.stop_all()
+
+
+def test_memory_is_read_from_the_container(tmp_path, monkeypatch):
+    for name, text in {"max": str(512 * memory.MB), "current": str(300 * memory.MB),
+                       "stat": f"anon 1\ninactive_file {50 * memory.MB}\n"}.items():
+        (tmp_path / name).write_text(text)
+    monkeypatch.setattr(memory, "_CGROUPS", [tuple(str(tmp_path / n) for n in ("max", "current", "stat"))])
+    assert memory.usage() == (250, 512) and memory.free_mb() == 262
+    (tmp_path / "max").write_text("max\n")  # no limit: the machine's memory counts
+    assert memory.usage()[1] > 512
