@@ -32,7 +32,6 @@ from .bughunt import failing_tests, static_check, update_bugs
 from .codegen import plan_files, render_project
 from .config import settings
 from .frontend import UI, UIConfig, check_frontend, default_ui
-from .games import nodes as games
 from .healing import (
     best_index,
     classify_error,
@@ -245,8 +244,6 @@ def _redesign(state: AgentState) -> dict[str, Any]:
 def parse_spec(state: AgentState) -> dict[str, Any]:
     """Architect: prompt -> requirements + a validated design. (Its rule tests are written in parallel with
     the code, from the design alone: see generate.)"""
-    if games.is_game(state):  # a browser game: same agents, game versions (agent/games)
-        return games.parse_spec(state)
     stack = _opts(state).get("stack")
     if state.get("design_feedback"):  # the user asked for a change on the design screen: edit the design
         return _redesign(state)
@@ -288,8 +285,6 @@ def parse_spec(state: AgentState) -> dict[str, Any]:
 
 
 def plan(state: AgentState) -> dict[str, Any]:
-    if games.is_game(state):  # a browser game: same agents, game versions (agent/games)
-        return games.plan(state)
     reviewed: list[dict[str, Any]] = []
     if _opts(state).get("review_design"):
         # Pause here until the user approves the design (POST /api/runs/{id}/approve). Nothing runs before
@@ -348,8 +343,6 @@ def generate(state: AgentState) -> dict[str, Any]:
     Everything here depends only on the design, so the jobs run at the same time: one per entity with
     custom actions, one for the look, one for the rule tests (which never see the code).
     """
-    if games.is_game(state):  # a browser game: same agents, game versions (agent/games)
-        return games.generate(state)
     spec = _spec(state)
     files = dict(state["template_files"])
     ledger: list[dict[str, Any]] = []
@@ -564,8 +557,6 @@ def _fix_syntax(llm: Any, path: str, body: str, usage: Usage) -> tuple[str, str]
 
 def validate(state: AgentState) -> dict[str, Any]:
     """Static checks first (no subprocess), then the sandbox gates: import -> boot -> tests."""
-    if games.is_game(state):  # a browser game: same agents, game versions (agent/games)
-        return games.validate(state)
     spec = _spec(state)
     files = state["files"]
     findings = static_check(files) + plugins.extra_checks(_plugins(state), files)
@@ -623,8 +614,6 @@ def _keep_healing(state: AgentState) -> tuple[bool, str]:
 
 
 def route_after_validate(state: AgentState) -> str:
-    if games.is_game(state):
-        return games.route_after_validate(state)
     if state["validation"]["ok"]:
         return "package"
     keep_going, _ = _keep_healing(state)
@@ -635,8 +624,6 @@ def route_after_validate(state: AgentState) -> str:
 
 
 def classify(state: AgentState) -> dict[str, Any]:
-    if games.is_game(state):  # a browser game: same agents, game versions (agent/games)
-        return games.classify(state)
     spec = _spec(state)
     v = state["validation"]
     error_class = classify_error(v["log"])
@@ -667,8 +654,6 @@ def reflect(state: AgentState) -> dict[str, Any]:
     second stall (trades the LLM's improvements for a known-good build). The model
     may instead dispute an AI-written test; the Judge then decides.
     """
-    if games.is_game(state):  # a browser game: same agents, game versions (agent/games)
-        return games.reflect(state)
     v = state["validation"]
     files = state["files"]
     attempt = state.get("iteration", 0) + 1
@@ -892,8 +877,6 @@ def _template_restore(path: str, files: dict[str, str], templates: dict[str, str
 
 def package(state: AgentState) -> dict[str, Any]:
     """Generate real migration files, refresh the README, and zip the project with its ledger."""
-    if games.is_game(state):  # a browser game: same agents, game versions (agent/games)
-        return games.package(state)
     spec = _spec(state)
     files = state["files"]
     ledger: list[dict[str, Any]] = []
@@ -912,8 +895,6 @@ def package(state: AgentState) -> dict[str, Any]:
 
 
 def failure_report(state: AgentState) -> dict[str, Any]:
-    if games.is_game(state):  # a browser game: same agents, game versions (agent/games)
-        return games.failure_report(state)
     v = state["validation"]
     _, reason = _keep_healing(state)
     if state.get("error_class") == "sandbox":

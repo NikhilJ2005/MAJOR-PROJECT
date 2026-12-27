@@ -149,3 +149,14 @@ def test_keep_fixing_continues_the_same_code(monkeypatch):
             assert fake.calls == calls_before  # no new design, no new code
     finally:
         llm_mod.set_llm(None)
+
+
+def test_old_game_projects_are_hidden(tmp_path):
+    """Browser games were removed: projects made with them are not listed and cannot be opened."""
+    from app.store import Store
+
+    store = Store(f"sqlite:///{tmp_path}/platform.db")
+    owner = store.add_user("a@example.com", "hash")
+    game, web = store.add_project(owner, "Snake", "game"), store.add_project(owner, "Shop", "django")
+    assert [p["id"] for p in store.projects_for(owner)] == [web]
+    assert store.project(game, owner) is None and store.project(web, owner)

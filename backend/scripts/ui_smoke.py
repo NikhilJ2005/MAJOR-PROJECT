@@ -9,7 +9,6 @@
    chart on the dashboard, the kanban board.
 2. A registered user: sign up -> example prompt -> design review -> build -> draft preview -> the
    generated app (sign up inside it) -> a follow-up edit -> version 2.
-3. A game: the Blockfield blueprint builds, its canvas draws, and keys move the player.
 Fails on any page error.
 """
 
@@ -129,29 +128,6 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Quality").click()
     page.screenshot(path=f"{SP}/v3-v2.png")
 
-    # -- 3. a game ------------------------------------------------------------------------------------
-    page.get_by_role("button", name="Home").click()
-    page.get_by_role("button", name="Blockfield").click()
-    skip_tour(page)
-    page.get_by_text("Built and tested").first.wait_for(timeout=240000)
-    page.get_by_role("button", name="Fullscreen").wait_for(timeout=60000)
-    game = page.frame_locator("iframe[title='Your generated game']")
-    game.get_by_role("button", name="Play").click(timeout=30000)
-    frame = page.frame(url=lambda u: "/preview/" in u)
-    frame.wait_for_function("window.__game && window.__game.ready", timeout=30000)
-    before = frame.evaluate("__game.state().player")
-    page.locator("iframe[title='Your generated game']").click()
-    page.keyboard.down("KeyW"); page.wait_for_timeout(900); page.keyboard.up("KeyW")
-    after = frame.evaluate("__game.state().player")
-    moved = abs(after["x"] - before["x"]) + abs(after["z"] - before["z"])
-    print(f"the player walked {moved:.2f} blocks")
-    page.screenshot(path=f"{SP}/v6-game.png")
-    frame.evaluate("document.exitPointerLock && document.exitPointerLock()")  # give the mouse back
-    page.get_by_role("radio", name="Simple view").click()
-    page.get_by_role("button", name="What happened").click()
-    page.screenshot(path=f"{SP}/v6-game-tested.png")
-    page.get_by_role("button", name="Design").click()
-    page.screenshot(path=f"{SP}/v6-game-design.png", full_page=True)
     print("page errors:", errors)
     b.close()
 if errors:
