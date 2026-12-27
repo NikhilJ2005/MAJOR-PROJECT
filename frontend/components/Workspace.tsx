@@ -405,7 +405,7 @@ function Message({
       >
         <div className="flex items-center gap-2">
           <button onClick={onSelect} className="font-display font-bold text-ink-50 hover:text-signal-300">Version {version.version}</button>
-          <StatusDot status={isSelected && snap?.status === "awaiting_approval" ? snap.status : version.status} />
+          <StatusDot status={isSelected && snap?.queued ? "queued" : isSelected && snap?.status === "awaiting_approval" ? snap.status : version.status} />
           {isCurrent && <span className="rounded-full bg-ink-700 px-2 py-0.5 text-xs text-ink-200">current</span>}
           {!isCurrent && version.status === "succeeded" && (
             <button onClick={onRestore} className="ml-auto text-xs text-ink-400 hover:text-signal-300">Make current</button>
@@ -552,6 +552,30 @@ function WhatHappened({ snap, onEngineer }: { snap: Snapshot | null; onEngineer:
 
 // ---------------------------------------------------------------------------- the live app
 
+/** Every builder is busy: this build waits its turn and starts by itself. */
+function InLine({ snap, demo }: { snap: Snapshot; demo?: { email: string; password: string } }) {
+  const place = snap.line?.position;
+  const minutes = Math.max(1, Math.round((snap.line?.wait_s ?? 60) / 60));
+  return (
+    <div className="h-full overflow-y-auto p-6">
+      <div className="mx-auto grid max-w-4xl gap-8 md:grid-cols-[1fr_1.2fr]">
+        <div className="pt-6 text-center md:text-left" role="status">
+          <p className="font-display text-5xl font-bold text-signal-300">{place ? `#${place}` : "…"}</p>
+          <p className="mt-3 font-display text-xl text-ink-50">{place === 1 ? "You are next in line" : "You are in line"}</p>
+          <p className="mt-1 text-sm text-ink-300">
+            Other people are building right now. Yours starts by itself{place ? `, probably in about ${minutes} minute${minutes === 1 ? "" : "s"}` : ""}. You can leave this page and come back.
+          </p>
+        </div>
+        {snap.spec && (
+          <div className="rounded-2xl border border-ink-800 bg-ink-900/70 p-5">
+            <AppGuide spec={snap.spec} demo={demo} phase="building" />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const GUIDE_KEY = "vibestack-guide-hidden";
 
 function PreviewPane({
@@ -567,6 +591,7 @@ function PreviewPane({
   const [error, setError] = useState<string | null>(null);
   const [mobile, setMobile] = useState(false);
   const [reload, setReload] = useState(0);
+  const restarted = useRef(0); // the last press of Restart that was carried out
   const [guide, setGuideState] = useState(() => readPref(GUIDE_KEY) !== "1");
   const setGuide = (open: boolean) => {
     setGuideState(open);
@@ -582,8 +607,10 @@ function PreviewPane({
     (async () => {
       setError(null);
       try {
-        const status = await api.previewStatus(runId, draft);
-        const info = status.running ? status : await api.startPreview(runId, draft);
+        const fresh = reload !== restarted.current;
+        restarted.current = reload;
+        const status = fresh ? null : await api.previewStatus(runId, draft);
+        const info = status?.running ? status : await api.startPreview(runId, draft, fresh);
         if (!cancelled) setBase(info.base);
       } catch (e) {
         if (!cancelled) setError(friendlyError(e));
@@ -595,6 +622,7 @@ function PreviewPane({
     };
   }, [ready, draft, runId, reload]);
 
+  if (snap?.queued) return <InLine snap={snap} demo={demo} />;
   if (!snap || (snap.status === "running" && !draft) || snap.status === "awaiting_approval")
     return (
       <div className="h-full overflow-y-auto p-6">
@@ -673,7 +701,7 @@ function PreviewPane({
         <div className="flex min-w-0 flex-1 justify-center bg-ink-950 p-3">
           {url ? (
             <iframe
-              key={url}
+              key={`${url}#${reload}`}
               src={url}
               title="Your generated app"
               className={`h-full rounded-lg border border-ink-800 bg-white ${mobile ? "w-[390px]" : "w-full"}`}

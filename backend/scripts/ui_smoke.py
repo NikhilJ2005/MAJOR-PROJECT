@@ -40,6 +40,15 @@ with sync_playwright() as p:
     guest.on("pageerror", lambda e: errors.append(str(e)))
     guest.goto(URL)
     guest.get_by_role("button", name="Try it now as a guest").wait_for()
+    # The guide is public, and its descriptions open on the start page after signing in.
+    guest.get_by_role("link", name="Read the full guide").click()
+    guest.get_by_role("heading", name="How to use VibeStack").wait_for(timeout=10000)
+    guest.wait_for_timeout(500)
+    broken = guest.evaluate("""async () => { const all = [...document.images]; all.forEach(i => i.loading = 'eager');
+        await Promise.all(all.map(i => i.decode().catch(() => 0))); return all.filter(i => !i.naturalWidth).map(i => i.src) }""")
+    assert not broken, f"pictures missing in the guide: {broken}"
+    guest.screenshot(path=f"{SP}/g0-guide.png", full_page=True)
+    guest.goto(URL)
     guest.screenshot(path=f"{SP}/g1-login.png")
     guest.get_by_role("button", name="Try it now as a guest").click()
     guest.get_by_text("Step 1 of").wait_for(timeout=15000)  # the tour starts by itself
@@ -120,6 +129,10 @@ with sync_playwright() as p:
     gallery.get_by_role("tab", name="Overview").click()
     page.screenshot(path=f"{SP}/v7-preset.png")
     gallery.get_by_role("button", name="Close").click()
+    page.screenshot(path=f"{SP}/v3-home-presets.png", full_page=True)
+    page.get_by_role("tab", name="Describe your own").click()
+    page.get_by_role("button", name="Hotel reservations").click()
+    assert "overlapping dates" in page.get_by_label("Describe your app").input_value()
     page.get_by_label("Describe your app").fill(
         "A multi-agent orchestration backend. Users register agents with a role and a status, and task graphs that move "
         "from draft to running to done or failed. Execution logs belong to a task graph and stream live to a dashboard.")

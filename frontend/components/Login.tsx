@@ -92,6 +92,7 @@ export function Login({
               </li>
             ))}
           </ol>
+          <a href="/guide/" className="mt-6 inline-block text-signal-300 underline decoration-signal-400/40 underline-offset-4 hover:text-signal-200">Read the full guide</a>
         </section>
 
         {/* Getting in */}

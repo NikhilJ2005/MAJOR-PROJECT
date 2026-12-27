@@ -20,7 +20,13 @@ def _stop_leftover_builds() -> None:
     running would use up the next test's fake model."""
     if "app.main" not in sys.modules:
         return
-    left = [r for r in sys.modules["app.main"].manager.runs.values() if r.worker is not None and r.worker.is_alive()]
+    manager = sys.modules["app.main"].manager
+    with manager._lock:
+        waiting, manager._line = manager._line, []  # would start as soon as a builder is free
+    for run, _ in waiting:
+        run.status = "failed"
+        manager.store.finish_run(run.id, "failed", {})
+    left = [r for r in manager.runs.values() if r.worker is not None and r.worker.is_alive()]
     for run in left:
         run.cancel.set()
     for run in left:

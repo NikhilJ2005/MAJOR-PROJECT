@@ -897,11 +897,20 @@ function EntityPage({ entity, me, toast }) {
   useEffect(() => {
     if (!entity.realtime) return;
     const token = entity.access === "owner" ? `?token=${encodeURIComponent(getToken())}` : "";
-    const source = new EventSource(`${entity.table}/stream${token}`);
-    source.onopen = () => setLive(true);
-    source.onerror = () => setLive(false);
-    for (const kind of ["created", "updated", "deleted"]) source.addEventListener(kind, () => load());
-    return () => source.close();
+    let source;
+    const listen = () => {
+      source = new EventSource(`${entity.table}/stream${token}`);
+      source.onopen = () => setLive(true);
+      source.onerror = () => setLive(false);
+      for (const kind of ["created", "updated", "deleted"]) source.addEventListener(kind, () => load());
+    };
+    // Back on this tab after the server went away: load what changed, then listen again.
+    const back = () => {
+      if (document.visibilityState === "visible" && source.readyState === EventSource.CLOSED) load().then(listen);
+    };
+    listen();
+    document.addEventListener("visibilitychange", back);
+    return () => { source.close(); document.removeEventListener("visibilitychange", back); };
   }, [entity, load]);
 
   async function exportCsv() {

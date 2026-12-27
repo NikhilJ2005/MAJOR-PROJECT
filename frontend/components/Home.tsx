@@ -3,14 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PresetDetail, PresetGallery } from "@/components/Presets";
 import { PromptBuilder } from "@/components/PromptBuilder";
+import { IDEAS } from "@/lib/ideas";
 import { api, friendlyError, type Blueprint, type Project, type ServerConfig } from "@/lib/api";
-
-const HOW: [string, string, string][] = [
-  ["✍️", "You describe it", "in plain English, or pick a ready-made app"],
-  ["📐", "AI designs it", "the data, the rules and who may do what"],
-  ["🧪", "AI codes and tests it", "and fixes its own bugs, with no human help"],
-  ["🚀", "You use it", "a live app with sample data, right in the page"],
-];
 
 const STACK_NOTE: Record<string, string> = {
   fastapi: "Async-ready Python API",
@@ -28,8 +22,8 @@ function ago(ts: number) {
 
 export function StatusDot({ status }: { status?: string | null }) {
   const waiting = status === "awaiting_approval";
-  const cls = status === "succeeded" ? "bg-emerald-400" : status === "running" || waiting ? "animate-pulse bg-signal-400" : status ? "bg-rose-400" : "bg-ink-600";
-  const text = status === "succeeded" ? "Working" : status === "running" ? "Building" : waiting ? "Waiting for your approval" : status ? "Needs attention" : "Not built";
+  const cls = status === "succeeded" ? "bg-emerald-400" : status === "running" || status === "queued" || waiting ? "animate-pulse bg-signal-400" : status ? "bg-rose-400" : "bg-ink-600";
+  const text = status === "succeeded" ? "Working" : status === "queued" ? "In line" : status === "running" ? "Building" : waiting ? "Waiting for your approval" : status ? "Needs attention" : "Not built";
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-ink-300">
       <span className={`h-2 w-2 rounded-full ${cls}`} />
@@ -57,7 +51,10 @@ export function Home({
   useEffect(() => {
     api.blueprints().then(setBlueprints, () => setBlueprints([]));
   }, []);
-  const [prompt, setPrompt] = useState("");
+  // The guide links here with an idea to start from (?idea=hotel).
+  const [idea] = useState(() => IDEAS.find((i) => i.id === new URLSearchParams(window.location.search).get("idea")));
+  const [way, setWay] = useState<"ready" | "own">(idea ? "own" : "ready");
+  const [prompt, setPrompt] = useState(idea?.prompt ?? "");
   const [stack, setStack] = useState("fastapi");
   // Plugins are chosen by the agents; the user may force one on or off.
   const [force, setForce] = useState<Record<string, "on" | "off">>({});
@@ -103,40 +100,29 @@ export function Home({
 
   return (
     <div className="mx-auto max-w-5xl px-5 pb-20">
-      <section className="blueprint -mx-5 rounded-b-3xl px-5 pb-12 pt-14 sm:pt-20">
-        <h1 className="max-w-3xl font-display text-4xl font-bold leading-[1.08] tracking-tight text-ink-50 sm:text-6xl">
-          Describe an app. Watch it get built, tested and fixed.
-        </h1>
-        <p className="mt-4 max-w-2xl text-lg text-ink-300">
-          Eight AI agents turn your words into a working web app with a database, logins and automatic tests. They find their own bugs and repair them before you see it.
+      <section className="blueprint -mx-5 rounded-b-3xl px-5 pb-10 pt-10 sm:pt-14">
+        <h1 className="font-display text-4xl font-bold leading-tight tracking-tight text-ink-50 sm:text-5xl">What do you want to build?</h1>
+        <p className="mt-3 max-w-2xl text-ink-200">
+          Eight AI agents design it, write it, test it and fix it. You get a working web app to use, change and download.{" "}
+          <a href="/guide/" className="whitespace-nowrap text-signal-300 underline decoration-signal-400/40 underline-offset-4 hover:text-signal-200">How it works</a>
         </p>
-        <ol className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="How it works">
-          {HOW.map(([icon, title, text], i) => (
-            <li key={title} className="flex gap-3 rounded-xl border border-ink-800 bg-ink-900/60 p-3">
-              <span className="text-xl" aria-hidden>{icon}</span>
-              <span>
-                <span className="block text-sm font-medium text-ink-50">{i + 1}. {title}</span>
-                <span className="block text-xs text-ink-400">{text}</span>
-              </span>
-            </li>
+        <div role="tablist" aria-label="How to start" className="mt-8 grid gap-3 sm:grid-cols-2">
+          {([["ready", "Pick a complete app", "Ready in about a minute, with rules that are already tested"], ["own", "Describe your own", "In plain English. You approve the design before it is built"]] as const).map(([key, title, text]) => (
+            <button key={key} role="tab" aria-selected={way === key} onClick={() => setWay(key)}
+              className={`rounded-xl border px-5 py-4 text-left ${way === key ? "border-signal-400 bg-signal-400/10" : "border-ink-700 bg-ink-900/70 hover:border-ink-500"}`}>
+              <span className="block font-medium text-ink-50">{title}</span>
+              <span className="mt-0.5 block text-sm text-ink-300">{text}</span>
+            </button>
           ))}
-        </ol>
+        </div>
         {guest && (
-          <p className="mt-6 rounded-xl border border-signal-400/30 bg-signal-400/10 px-4 py-3 text-sm text-ink-200">
-            You are a <span className="font-semibold text-signal-200">guest</span>: your builds use the fast AI model
-            {config?.guest_runs_per_day ? `, up to ${config.guest_runs_per_day} a day` : ""}. The quickest way to see everything is a ready-made app below:
-            it is ready in about a minute.
+          <p className="mt-4 text-sm text-ink-300">
+            You are a guest: {config?.guest_runs_per_day ? `${config.guest_runs_per_day} builds a day` : "a few builds a day"} with the fast AI model.
           </p>
         )}
-        {blueprints.length > 0 && (
-          <div className="mt-10">
-            <h2 className="font-display text-xl font-bold text-ink-50">Start with a complete app</h2>
-            <p className="mt-1 text-sm text-ink-300">Real products with roles, workflows and tested rules. Open one to see its architecture before you build it.</p>
-            <PresetGallery presets={blueprints} onPick={setPreset} />
-          </div>
-        )}
-        <h2 className="mt-10 font-display text-lg text-ink-50">Or describe your own app</h2>
-        <form onSubmit={submit} className="mt-8 rounded-2xl border border-ink-600 bg-ink-900/95 p-3 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.8)] focus-within:border-signal-400">
+        {way === "ready" && <PresetGallery presets={blueprints} onPick={setPreset} />}
+        <div role="tabpanel" hidden={way !== "own"}>
+        <form onSubmit={submit} className="mt-5 rounded-2xl border border-ink-600 bg-ink-900/95 p-3 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.8)] focus-within:border-signal-400">
           <label htmlFor="prompt" className="sr-only">Describe your app</label>
           <textarea
             id="prompt"
@@ -146,9 +132,9 @@ export function Home({
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && prompt.trim().length >= 10) submit(e);
             }}
-            rows={4}
-            placeholder="A booking app for a yoga studio: classes with a capacity, members who book and cancel, a waitlist when a class is full…"
-            className="w-full resize-none bg-transparent px-2 py-1.5 text-base leading-relaxed text-ink-50 outline-none placeholder:text-ink-500"
+            rows={7}
+            placeholder={"Say who uses it, what it keeps track of, and the rules. For example:\n\nA booking app for a yoga studio. Members book classes, coaches run them.\nA class has a limited number of places. When it is full, members join a waiting list."}
+            className="w-full resize-none bg-transparent px-2 py-1.5 outline-none! text-base leading-relaxed text-ink-50 outline-none placeholder:text-ink-500"
           />
           <div className="flex flex-wrap items-center gap-2 border-t border-ink-700 pt-3">
             <details className="group">
@@ -207,6 +193,20 @@ export function Home({
           </div>
         </form>
         {error && !preset && <p className="mt-3 text-sm text-rose-300">{error}</p>}
+          <div className="mt-6 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <h2 className="font-medium text-ink-50">Need a start?</h2>
+            <p className="text-sm text-ink-300">Take one of these and change it, or <button type="button" onClick={() => setGuided(true)} className="text-signal-300 underline decoration-signal-400/40 underline-offset-4 hover:text-signal-200">fill in a short form</button>.</p>
+          </div>
+          <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {IDEAS.map((i) => (
+              <li key={i.id}>
+                <button type="button" onClick={() => { setPrompt(i.prompt); box.current?.focus(); }} className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm ${prompt === i.prompt ? "border-signal-400 bg-signal-400/10 text-ink-50" : "border-ink-700 bg-ink-900/70 text-ink-100 hover:border-ink-500"}`}>
+                  <span className="text-lg" aria-hidden>{i.icon}</span>{i.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
         {preset && (
           <PresetDetail
             preset={preset}
@@ -214,22 +214,17 @@ export function Home({
             busy={busy}
             error={error}
             onBuild={(framework, review) => buildPreset(preset, framework, review)}
-            onAdapt={(text) => { setPrompt(text); closePreset(); setTimeout(() => { box.current?.scrollIntoView({ block: "center" }); box.current?.focus(); }, 0); }}
+            onAdapt={(text) => { setPrompt(text); setWay("own"); closePreset(); setTimeout(() => { box.current?.scrollIntoView({ block: "center" }); box.current?.focus(); }, 0); }}
             onClose={closePreset}
           />
         )}
         {guided && <PromptBuilder onClose={() => setGuided(false)} onUse={(text) => { setPrompt(text); setGuided(false); }} />}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <button onClick={() => setGuided(true)} className="rounded-full bg-signal-400/15 px-3 py-1 text-sm font-medium text-signal-200 hover:bg-signal-400/25">
-            Build it step by step
-          </button>
-        </div>
       </section>
 
-      <section className="mt-12">
+      <section className="mt-8">
         <h2 className="font-display text-xl font-bold text-ink-50">Your projects</h2>
         {projects.length === 0 ? (
-          <p className="mt-3 text-ink-400">Nothing yet. Pick a ready-made app or describe your own above, and it will appear here.</p>
+          <p className="mt-3 text-ink-400">Nothing yet. What you build appears here.</p>
         ) : (
           <ul className="mt-4 divide-y divide-ink-800 overflow-hidden rounded-2xl border border-ink-800">
             {projects.map((p) => (

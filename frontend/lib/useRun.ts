@@ -60,6 +60,11 @@ export function useRun(runId: string | null, onFinished?: (status: string) => vo
           });
           return;
         }
+        if (ev.type === "queue") {
+          setSnap((s) => s && { ...s, queued: true, line: { position: ev.position ?? 1, wait_s: ev.wait_s ?? 0 } });
+          return;
+        }
+        if (ev.type === "status" && ev.status === "running") setSnap((s) => s && { ...s, queued: false, line: null });
         setEvents((prev) => [...prev, ev]);
         if (ev.type === "node" || ev.type === "error") refresh();
         if (ev.type === "status" && ev.status === "stopping") return; // Stop was pressed: the final status follows
@@ -73,7 +78,7 @@ export function useRun(runId: string | null, onFinished?: (status: string) => vo
       };
       const connect = () => {
         source = new EventSource(api.eventsUrl(runId, lastSeq.current));
-        for (const t of ["node", "status", "error", "progress", "stream"]) source.addEventListener(t, onEvent as EventListener);
+        for (const t of ["node", "status", "error", "progress", "stream", "queue"]) source.addEventListener(t, onEvent as EventListener);
         source.onerror = (e) => {
           // The server's own "error" event (why a build failed) arrives here too: only a lost connection
           // is handled below. The final status still follows a failed build's message.

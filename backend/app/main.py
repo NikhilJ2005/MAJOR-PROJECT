@@ -6,6 +6,7 @@ Every run belongs to the user who started it; other users get 404 for it.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 import os
@@ -20,7 +21,13 @@ import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
@@ -266,8 +273,7 @@ def metrics(authorization: str | None = Header(default=None)) -> str:
     user = store.user_by_id(user_id) if user_id is not None else None
     if not ((expected and raw == expected) or (user and user["email"] in settings.admin_emails)):
         raise HTTPException(status_code=401, detail="metrics need METRICS_TOKEN or an admin login")
-    queued = manager.queue.waiting() if manager.queue is not None else None
-    return metrics_text(store.run_metrics(), manager.active_count(), previews.count(), queued)
+    return metrics_text(store.run_metrics(), manager.active_count(), previews.count(), manager.waiting())
 
 
 @app.get("/api/blueprints")
@@ -338,7 +344,7 @@ def start_run(
     if store.running_for(user["id"]) >= settings.max_active_runs_per_user and not is_admin:
         raise HTTPException(status_code=429, detail=f"you already have {settings.max_active_runs_per_user} builds running; "
                                                      "wait for one to finish")
-    if manager.queue is not None and manager.queue.waiting() >= settings.queue_max:
+    if manager.waiting() >= settings.queue_max:
         raise HTTPException(status_code=503, detail="every builder is busy; try again in a minute",
                             headers={"Retry-After": "60"})
     options = {"codegen_mode": settings.codegen_mode, **options}
@@ -354,11 +360,8 @@ def start_run(
         raise HTTPException(status_code=409, detail="this project is already being built; wait for it to finish")
     rules = (store.project(project_id, user["id"]) or {}).get("instructions")
     options = {**options, "instructions": rules} if rules else {k: v for k, v in options.items() if k != "instructions"}
-    try:
-        return manager.start(prompt, options, owner_id=user["id"], spec=spec, project_id=project_id,
-                             base_run_id=base_run_id).id
-    except RuntimeError as exc:
-        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    return manager.start(prompt, options, owner_id=user["id"], spec=spec, project_id=project_id,
+                         base_run_id=base_run_id).id
 
 
 def _options(body: RunRequest) -> dict[str, Any]:
@@ -469,17 +472,21 @@ def list_projects(user: CurrentUser) -> list[dict[str, Any]]:
 
 
 def _start_maintenance() -> None:
-    """Every 10 minutes: tidy deployments (interrupted ones, expired demo apps) and apply RETENTION_DAYS."""
+    """Every minute: unused live previews go to sleep. Every 10 minutes: tidy deployments (interrupted ones, expired demo apps) and apply RETENTION_DAYS."""
     def loop() -> None:
-        while True:
+        for minute in itertools.count():
             try:
+                previews.tidy()
+                if minute % 10:
+                    continue
                 if deploy.enabled():
                     deployer.sweep()
                 if settings.retention_days > 0:
                     manager.prune(settings.retention_days)
             except Exception:
                 log.exception("maintenance failed")
-            time.sleep(600)
+            finally:
+                time.sleep(60)
 
     threading.Thread(target=loop, daemon=True, name="maintenance").start()
 
@@ -667,11 +674,12 @@ def _preview_info(p: Any) -> dict[str, Any]:
 
 
 @app.post("/api/runs/{run_id}/preview")
-async def start_preview(run_id: str, user: CurrentUser, draft: bool = False) -> dict[str, Any]:
+async def start_preview(run_id: str, user: CurrentUser, draft: bool = False, fresh: bool = False) -> dict[str, Any]:
     """Start the generated app as a live process, reachable at a private /preview/<key>/ URL.
 
     draft=true starts the verified template build instead: available while the agents are still
-    working (or after a failed build), with custom actions not written yet.
+    working (or after a failed build), with custom actions not written yet. fresh=true restarts the app
+    with its original sample data; otherwise a sleeping app continues where it was.
     """
     own_run(run_id, user)
     snap = manager.snapshot(run_id)
@@ -685,10 +693,10 @@ async def start_preview(run_id: str, user: CurrentUser, draft: bool = False) -> 
         raise HTTPException(status_code=409, detail="only a successfully validated app can be previewed")
     else:
         files, key = manager.files(run_id), run_id
-        previews.stop(f"{run_id}-draft")  # the finished app replaces its draft
+        await run_in_threadpool(previews.stop, f"{run_id}-draft")  # the finished app replaces its draft
     stack = _stack_of(snap.get("spec"))
     try:
-        p = await run_in_threadpool(previews.start, key, files, stack)
+        p = await run_in_threadpool(previews.start, key, files, stack, fresh)
     except PreviewError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     return _preview_info(p)
@@ -712,6 +720,12 @@ def preview_status(run_id: str, user: CurrentUser, draft: bool = False) -> dict[
     return _preview_info(previews.get(f"{run_id}-draft" if draft else run_id))
 
 
+PREVIEW_CLOSED = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>This app is closed</title><body style="font:16px system-ui;display:grid;place-items:center;min-height:90vh;color:#334155">
+<div style="text-align:center;max-width:26rem;padding:1rem"><h1 style="font-size:1.4rem">This app is closed</h1>
+<p>Live apps are put away when nobody uses them for a long time. Open its project in VibeStack and press
+<b>Restart</b> to run it again.</p><p><a href="/" target="_top" style="color:#4f46e5">Go to VibeStack</a></p></div>"""
+
 _HOP_HEADERS = {"connection", "keep-alive", "transfer-encoding", "content-encoding", "content-length", "upgrade"}
 # The generated app only allows framing by its own site; the workspace shows it in an iframe, so the
 # preview drops those two (the deployed app keeps them).
@@ -724,16 +738,38 @@ async def preview_proxy(key: str, path: str, request: Request) -> Response:
 
     Responses are streamed, so the generated app's live updates (Server-Sent Events) work too.
     """
-    p = previews.by_key(key)
+    # A page that only listens for live changes gets no answer from a sleeping app; every other request wakes it.
+    listens = path.endswith("/stream")
+
+    async def find():
+        try:
+            return previews.by_key(key, wake=False) or (None if listens else await run_in_threadpool(previews.by_key, key))
+        except PreviewError as exc:
+            raise HTTPException(status_code=502, detail=f"the app could not be started again: {exc}") from exc
+
+    p = await find()
     if p is None:
-        raise HTTPException(status_code=404, detail="preview not running; start it from the Live App tab")
+        if "text/html" in request.headers.get("accept", ""):
+            return HTMLResponse(PREVIEW_CLOSED, status_code=404)
+        raise HTTPException(status_code=404, detail="this app is closed; open it again from its project")
     forward = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "authorization", "accept")}
     proxy: httpx.AsyncClient = request.app.state.proxy
-    outgoing = proxy.build_request(
-        request.method, f"{p.base_url}/{path}", params=request.query_params, content=await request.body(), headers=forward
-    )
+    body = await request.body()
+
+    async def send(app_: Any) -> httpx.Response:
+        outgoing = proxy.build_request(
+            request.method, f"{app_.base_url}/{path}", params=request.query_params, content=body, headers=forward
+        )
+        return await proxy.send(outgoing, stream=True)
+
     try:
-        upstream = await proxy.send(outgoing, stream=True)
+        try:
+            upstream = await send(p)
+        except httpx.ConnectError:  # it fell asleep just now, before it saw this request: wake it and ask again
+            p = await find()
+            if p is None:
+                raise
+            upstream = await send(p)
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"preview unreachable: {exc}") from exc
     headers = {k: v for k, v in upstream.headers.items() if k.lower() not in _PREVIEW_DROPPED}

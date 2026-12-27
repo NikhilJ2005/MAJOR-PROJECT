@@ -100,6 +100,9 @@ export type Validation = { ok: boolean; gate: string; log: string; failing_file?
 export type Bug = { id: string; found_by: string; detail: string; fixed: boolean; open?: boolean };
 export type ReviewNote = { path: string; line: number; rule: string; severity: string; message: string };
 
+/** A build that waits for a free builder: its place (1 = next) and a rough guess of the wait. */
+export type Line = { position: number; wait_s: number };
+
 export type Snapshot = {
   run_id: string;
   project_id?: string | null;
@@ -108,6 +111,8 @@ export type Snapshot = {
   changes?: { added: string[]; changed: string[]; removed: string[] } | null;
   prompt?: string;
   status: string;
+  queued?: boolean;
+  line?: Line | null;
   options?: { stack?: string; codegen_mode?: string; plugins?: string[]; review_design?: boolean; fast?: boolean };
   plugin_choices?: PluginChoice[];
   spec?: Spec;
@@ -173,13 +178,15 @@ export type Deployment = {
 export type RunEvent = {
   seq: number;
   ts: number;
-  type: "node" | "status" | "error" | "progress" | "stream";
+  type: "node" | "status" | "error" | "progress" | "stream" | "queue";
   node?: string;
   text?: string;
   agent?: string;
   label?: string;
   delta?: string;
   done?: boolean;
+  position?: number;
+  wait_s?: number;
   status?: string;
   message?: string;
   ledger?: LedgerEntry[];
@@ -290,8 +297,9 @@ export const api = {
     return res.text();
   },
   previewStatus: (id: string, draft = false) => request<PreviewInfo>(`/api/runs/${id}/preview${draft ? "?draft=true" : ""}`),
-  startPreview: (id: string, draft = false) =>
-    request<PreviewInfo>(`/api/runs/${id}/preview${draft ? "?draft=true" : ""}`, { method: "POST" }),
+  /** Open the live app where it was; fresh starts it again with the original sample data. */
+  startPreview: (id: string, draft = false, fresh = false) =>
+    request<PreviewInfo>(`/api/runs/${id}/preview?draft=${draft}&fresh=${fresh}`, { method: "POST" }),
   deploy: (projectId: string) => request<Deployment>(`/api/projects/${projectId}/deploy`, { method: "POST" }),
   deployment: (projectId: string) => request<Deployment | null>(`/api/projects/${projectId}/deployment`),
   undeploy: (projectId: string) => request<null>(`/api/projects/${projectId}/deployment`, { method: "DELETE" }),

@@ -31,7 +31,7 @@ export function thingsToTry(spec: Spec): string[] {
     const machine = e.fields.find((f) => f.transitions && Object.keys(f.transitions).length);
     if (machine?.transitions) {
       const [from, targets] = Object.entries(machine.transitions)[0];
-      tips.push(`Move ${aOrAn(e.name)} from “${from}” to “${targets[0]}” with the button on its row. Only the steps the rules allow are offered.`);
+      tips.push(`Move ${aOrAn(e.name)} from “${words(from)}” to “${words(targets[0])}” with the button on its row. Only the steps the rules allow are offered.`);
       break;
     }
   }
@@ -134,7 +134,7 @@ export function AppGuide({
           <li><span className="text-ink-200">Open in new tab</span> gives the app the whole screen.</li>
           <li><span className="text-ink-200">Restart</span> starts it fresh with the original sample data.</li>
           <li>Want something different? Ask for a change in the chat on the left.</li>
-          <li><span className="text-ink-200">Download code</span> gives you the whole project; run it anywhere with <code className="text-ink-300">docker compose up</code>.</li>
+          <li><span className="text-ink-200">Download code</span> gives you the whole project. The <a href="/guide/#download" target="_blank" className="text-signal-300 hover:text-signal-200">guide</a> shows how to run it on your computer.</li>
         </ul>
       </div>
     </div>

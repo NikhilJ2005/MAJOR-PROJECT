@@ -6,7 +6,8 @@
 2. Press **Try it now as a guest**. There is nothing to type: you get a private guest account. (Prefer an account? Any made-up email such as `you@example.com` and any 8-character password work. No email is ever sent.)
 3. A ready-made **clinic appointments** app builds in front of you in about a minute. A short guided tour explains the screen.
 4. When it is ready, the **How to use your app** panel shows the demo login for the generated app (`admin@vibestack.dev` / `demo-pass-123`; its login screen has one button per role, such as Admin, Patient and Doctor) and a list of things to try.
-5. Ask for a change in the chat, such as *"add reviews with a 1–5 star rating"*, and watch version 2 being built. **What happened** explains the build in plain English. **Engineer view** shows the code, the tests and every automatic fix.
+5. The [guide](frontend/app/guide/page.tsx) (`/guide/` on the live site) explains everything else: good descriptions, reading the architecture, changes, downloading.
+6. Ask for a change in the chat, such as *"add reviews with a 1–5 star rating"*, and watch version 2 being built. **What happened** explains the build in plain English. **Engineer view** shows the code, the tests and every automatic fix.
 
 | Sign in | The generated app, with its guide | The build in plain English |
 |---|---|---|
@@ -93,7 +94,10 @@ Every generated project contains:
   - Open one to see its architecture before building: how the data connects, the status flows, who sees and does what, and every rule. Then build it as it is, or customise the design first.
   - Their workflows change several records in one transaction, e.g. approving work moves money from escrow and writes both ledger entries. Each is described as data (`agent/flows.py`) and run by verified code, so nothing in them is written by AI.
   - Each brings tests of its own business rules, which pass in FastAPI, Flask and Django.
-- **Guided prompts and project rules:** a step-by-step prompt builder, and per-project rules that every agent follows.
+- **Built for several visitors at once:**
+  - Builds beyond `MAX_CONCURRENT_RUNS` wait in line. The page shows the place and a rough wait, and a restart does not lose the line.
+  - Live apps beyond `MAX_PREVIEWS` go to sleep instead of being closed. The next click wakes one in about a second, with its data and logins.
+- **Guided prompts and project rules:** six complete descriptions to start from, a short form that writes one, and per-project rules that every agent follows.
 - **Realistic demo data, without AI:** the design's few sample rows grow into an app that looks used (`agent/demodata.py`). There are named people with accounts for every role, dozens of linked records, dates that always sit around today, statuses that agree with those dates, and totals and stock counts that add up.
 - **Made for first-time visitors:**
   - **One-click guests.** `POST /api/auth/guest` creates a private throwaway account and builds a showcase blueprint for it (`GUEST_SHOWCASE_BLUEPRINT`).
