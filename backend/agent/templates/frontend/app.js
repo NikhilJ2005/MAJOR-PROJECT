@@ -333,6 +333,8 @@ function localTime(value) {
 
 function FieldInput({ field, value, onChange, options, error }) {
   const base = `mt-1 w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-slate-400 ${error ? "border-rose-300" : "border-slate-200"}`;
+  const only = field.references && field.required && value == null && (options || []).length === 1 ? options[0].id : null;
+  useEffect(() => { if (only !== null) onChange(only); }, [only]);  // nothing to choose from: your own profile
   const label = html`<span className="text-sm font-medium text-slate-700">${title(field.name)}${field.required ? html`<span className="text-rose-500"> *</span>` : ""}</span>`;
   let input;
   if (field.references) {
@@ -386,11 +388,11 @@ function toPayload(entity, form) {
   return out;
 }
 
-/** A short, readable summary of an action's answer for the toast. */
 /** What an action did, in words: "Check in: now checked in", "Pay: amount due is now $0.00". */
 function outcome(action, entity, data) {
   const field = data && data.id && fieldOf(entity, action.kind === "adjust" || action.kind === "move" ? action.field : (statusOf(entity) || {}).name);
   if (!field || !(field.name in data)) return `${title(action.name)}: ${summary(data)}`;
+  if (action.kind === "flow" && !action.moves_to) return `${title(action.name)}: done`;  // it changed other records, not this status
   return `${title(action.name)}: ${field.choices && field.choices.length ? "" : `${pretty(field.name)} is `}now ${formatText(data[field.name], field, entity.name).toLowerCase()}`;
 }
 
@@ -981,7 +983,7 @@ function Steps({ field, state }) {
 }
 
 /** Rows of another table that belong to this record, e.g. the invoices of an appointment. */
-function Related({ entity, link, id, me, toast }) {
+function Related({ entity, link, id, again, me, toast }) {
   const [data, setData] = useState(null);
   const [tick, setTick] = useState(0);
   useRefs(entity, me, tick);
@@ -989,7 +991,7 @@ function Related({ entity, link, id, me, toast }) {
     api("GET", `${entity.table}/?${link.name}=${id}&limit=8&sort=-id`)
       .then((r) => { setData({ rows: r.data, total: Number.isNaN(r.total) ? r.data.length : r.total }); setTick((t) => t + 1); }, () => setData({ rows: [], total: 0, hidden: true }));
   }, [entity, link, id]);
-  useEffect(load, [load]);
+  useEffect(load, [load, again]);  // an action on the record may have added something here
   const act = useRowActions({ entity, me, toast, reload: load });
   const writer = canWrite(entity, me);
   if (!data || data.hidden || (!data.rows.length && !writer)) return null;
@@ -1065,7 +1067,7 @@ function RecordPage({ entity, id, me, toast }) {
         <div><h2 className="text-sm font-semibold text-slate-800">History</h2><${History} entity=${entity} row=${row} me=${me} /></div>
       </div>
     </div>
-    ${children.map(([c, f]) => html`<${Related} key=${`${c.name}.${f.name}`} entity=${c} link=${f} id=${row.id} me=${me} toast=${toast} />`)}
+    ${children.map(([c, f]) => html`<${Related} key=${`${c.name}.${f.name}`} entity=${c} link=${f} id=${row.id} again=${row} me=${me} toast=${toast} />`)}
     ${act.dialogs}
   </div>`;
 }

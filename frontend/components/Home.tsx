@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { PresetDetail, PresetGallery } from "@/components/Presets";
 import { PromptBuilder } from "@/components/PromptBuilder";
 import { api, friendlyError, type Blueprint, type Project, type ServerConfig } from "@/lib/api";
 
@@ -9,13 +10,6 @@ const HOW: [string, string, string][] = [
   ["📐", "AI designs it", "the data, the rules and who may do what"],
   ["🧪", "AI codes and tests it", "and fixes its own bugs, with no human help"],
   ["🚀", "You use it", "a live app with sample data, right in the page"],
-];
-
-const EXAMPLES: [string, string][] = [
-  ["Shop with checkout", "An online shop. Admins manage products with a price and stock. Customers sign up and place orders made of order items. Checking out an order reduces stock for every item, fails with 409 if any product has too little stock, and marks the order paid. Customers only ever see their own orders."],
-  ["Agent orchestrator", "A multi-agent orchestration backend. Users register agents with a role (planner, worker, critic) and a status that moves idle → busy → idle or offline. Task graphs store a JSON workflow definition and move draft → running → done or failed. Execution logs belong to a task graph (deleted with it), may point at an agent, and stream live to a dashboard."],
-  ["Clinic booking", "Hospital appointment booking. Admins manage departments and doctors. Patients log in and book appointments with a doctor at a start time; a doctor cannot have two appointments at the same time. Patients see and cancel only their own appointments."],
-  ["Library loans", "Library loans. Librarians manage books with a number of copies. Members log in and borrow books: at most 3 open loans per member, and a book cannot be borrowed when no copy is left. Returning a loan frees the copy."],
 ];
 
 const STACK_NOTE: Record<string, string> = {
@@ -56,7 +50,7 @@ export function Home({
   projects: Project[];
   guest?: boolean;
   onCreate: (prompt: string, stack: string, plugins: string[], pluginsOff: string[]) => Promise<void>;
-  onBlueprint: (id: string, prompt: string, stack: string) => Promise<void>;
+  onBlueprint: (id: string, prompt: string, stack: string, review: boolean) => Promise<void>;
   onOpen: (id: string) => void;
 }) {
   const [blueprints, setBlueprints] = useState<Blueprint[]>([]);
@@ -68,8 +62,11 @@ export function Home({
   // Plugins are chosen by the agents; the user may force one on or off.
   const [force, setForce] = useState<Record<string, "on" | "off">>({});
   const [busy, setBusy] = useState(false);
+  const [preset, setPreset] = useState<Blueprint | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const [guided, setGuided] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const closePreset = useCallback(() => { setPreset(null); setError(null); }, []);
   const plugins = config?.plugins ?? [];
   const forced = (mode: "on" | "off") => Object.keys(force).filter((n) => force[n] === mode);
   const cycle = (name: string) =>
@@ -93,11 +90,11 @@ export function Home({
     }
   }
 
-  async function blueprint(b: { id: string; prompt: string }) {
+  async function buildPreset(p: Blueprint, framework: string, review: boolean) {
     setBusy(true);
     setError(null);
     try {
-      await onBlueprint(b.id, b.prompt, stack);
+      await onBlueprint(p.id, p.prompt, framework, review);
     } catch (err) {
       setError(friendlyError(err));
       setBusy(false);
@@ -132,25 +129,10 @@ export function Home({
           </p>
         )}
         {blueprints.length > 0 && (
-          <div className="mt-8">
-            <div className="flex flex-wrap items-baseline gap-x-3">
-              <h2 className="font-display text-lg text-ink-50">New here? Start with a ready-made app</h2>
-              <span className="text-sm text-ink-400">Ready in about a minute, with sample data and every test passing.</span>
-            </div>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {blueprints.map((b) => (
-                <button
-                  key={b.id}
-                  disabled={busy}
-                  onClick={() => blueprint(b)}
-                  className="rounded-xl border border-ink-700 bg-ink-900/80 p-4 text-left hover:border-signal-400 disabled:opacity-50"
-                >
-                  <span className="block font-medium text-ink-50">{b.title}</span>
-                  <span className="mt-1 block text-sm text-ink-400">{b.summary}</span>
-                  <span className="mt-2 block text-xs text-signal-300">{b.entities} kinds of data · {b.actions} business rules · ~1 minute →</span>
-                </button>
-              ))}
-            </div>
+          <div className="mt-10">
+            <h2 className="font-display text-xl font-bold text-ink-50">Start with a complete app</h2>
+            <p className="mt-1 text-sm text-ink-300">Real products with roles, workflows and tested rules. Open one to see its architecture before you build it.</p>
+            <PresetGallery presets={blueprints} onPick={setPreset} />
           </div>
         )}
         <h2 className="mt-10 font-display text-lg text-ink-50">Or describe your own app</h2>
@@ -158,6 +140,7 @@ export function Home({
           <label htmlFor="prompt" className="sr-only">Describe your app</label>
           <textarea
             id="prompt"
+            ref={box}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
@@ -223,22 +206,23 @@ export function Home({
             </button>
           </div>
         </form>
-        {error && <p className="mt-3 text-sm text-rose-300">{error}</p>}
+        {error && !preset && <p className="mt-3 text-sm text-rose-300">{error}</p>}
+        {preset && (
+          <PresetDetail
+            preset={preset}
+            stacks={config?.stacks ?? [{ name: "fastapi", label: "FastAPI" }]}
+            busy={busy}
+            error={error}
+            onBuild={(framework, review) => buildPreset(preset, framework, review)}
+            onAdapt={(text) => { setPrompt(text); closePreset(); setTimeout(() => { box.current?.scrollIntoView({ block: "center" }); box.current?.focus(); }, 0); }}
+            onClose={closePreset}
+          />
+        )}
         {guided && <PromptBuilder onClose={() => setGuided(false)} onUse={(text) => { setPrompt(text); setGuided(false); }} />}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button onClick={() => setGuided(true)} className="rounded-full bg-signal-400/15 px-3 py-1 text-sm font-medium text-signal-200 hover:bg-signal-400/25">
             Build it step by step
           </button>
-          <span className="text-sm text-ink-400">or try:</span>
-          {EXAMPLES.map(([name, text]) => (
-            <button
-              key={name}
-              onClick={() => setPrompt(text)}
-              className="rounded-full border border-ink-700 bg-ink-900 px-3 py-1 text-sm text-ink-200 hover:border-ink-500 hover:text-ink-50"
-            >
-              {name}
-            </button>
-          ))}
         </div>
       </section>
 

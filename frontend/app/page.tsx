@@ -62,8 +62,8 @@ export default function Page() {
     go(project_id);
   }
 
-  async function buildBlueprint(id: string, prompt: string, stack: string) {
-    const { project_id } = await api.start({ prompt, stack, plugins: [], plugins_off: [], blueprint: id });
+  async function buildBlueprint(id: string, prompt: string, stack: string, review: boolean) {
+    const { project_id } = await api.start({ prompt, stack, plugins: [], plugins_off: [], blueprint: id, review_design: review });
     go(project_id);
   }
 

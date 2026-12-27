@@ -18,8 +18,11 @@ CONTRACT = """HTTP contract (the tests check exactly this, whatever the framewor
   foreign key or a broken business rule, 422 invalid input (wrong type, not in choices, below min/above max)
 - Admins are the users whose email is listed in the ADMIN_EMAILS environment variable; they pass every
   role check and see every private row. A staff role (self_signup false) that an action on one row names may
-  read those private rows and call that action on them. Everyone else sees only the rows they created: a row
-  belongs to the user whose token created it, whatever its other fields say. With roles, every user has `user.role` (one of the design's roles)."""
+  read those private rows and call that action on them; one in the entity's write_roles may also change them.
+  Everyone else sees only their own rows. A row belongs to the user whose token created it, whatever its other
+  fields say, except when it links to another private row: then it belongs to that row's owner. Linking to a
+  private row the user may not see is 409. A status that a role-limited transition action sets cannot be set
+  with PATCH (409): call the action. With roles, every user has `user.role` (one of the design's roles)."""
 
 TEST_HELPERS = """Test helpers available in tests/conftest.py (do not redefine them):
 - fixture `client`: client.get(url, params=..., headers=...), client.post(url, json=..., headers=...),

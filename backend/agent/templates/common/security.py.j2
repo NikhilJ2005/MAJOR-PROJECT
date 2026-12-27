@@ -82,6 +82,23 @@ def people(me: User, users) -> list[dict]:
     ]
 
 
+def live_updates_for(token: str, staff_roles: tuple[str, ...] = ()) -> int | None:
+    """Whose private rows a live stream shows: this user's (their id), or everybody's (None) for admins and
+    the staff who work with them. Browsers cannot send headers on an EventSource, so the login comes as text."""
+    user_id = user_id_from_header(f"Bearer {token}")
+{% if stack.name == "django" %}
+    user = User.objects.filter(id=user_id).first() if user_id is not None else None
+{% else %}
+    from app.database import SessionLocal
+
+    with SessionLocal() as db:
+        user = db.get(User, user_id) if user_id is not None else None
+{% endif %}
+    if user is None:
+        raise ApiError(401, "pass your login token as ?token=")
+    return None if sees_all(user, staff_roles) else user.id
+
+
 def require_admin(user: User) -> None:
     if not is_admin(user):
         raise ApiError(403, "admin rights required")

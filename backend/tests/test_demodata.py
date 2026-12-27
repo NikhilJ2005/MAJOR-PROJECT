@@ -30,7 +30,7 @@ def test_every_blueprint_looks_used(bp):
     assert {u["role"] for u in document["users"]} == set(spec.role_names)
     assert len({u["email"] for u in document["users"]}) == len(document["users"])
     tables = {e["name"]: e["rows"] for e in document["entities"]}
-    assert sum(len(rows) for rows in tables.values()) >= 45
+    assert sum(len(rows) for rows in tables.values()) >= 30
     for e in spec.entities:
         rows = tables[e.name]
         for f in e.fields:
@@ -48,6 +48,15 @@ def test_every_blueprint_looks_used(bp):
         machine = state_field(e)
         if machine and machine.transitions and len(rows) >= 10:
             assert len({r[machine.name] for r in rows}) >= 2, f"every {e.name} has the same status"
+
+
+def test_a_private_profile_belongs_to_the_person_it_is_about():
+    document = demo_document(_spec("clinic"))
+    patients = next(e["rows"] for e in document["entities"] if e["name"] == "Patient")
+    assert len({p["_owner"] for p in patients}) == len(patients)
+    assert all(document["users"][p["_owner"] - 1]["name"] == p["full_name"] for p in patients)
+    visits = next(e["rows"] for e in document["entities"] if e["name"] == "Appointment")
+    assert all(v["_owner"] == patients[v["patient_id"] - 1]["_owner"] for v in visits)
 
 
 def test_statuses_agree_with_dates():

@@ -16,6 +16,7 @@ from typing import Any
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from .demodata import demo_document
+from .flows import governed
 from .stacks import Stack, get_stack
 from .state import FEATURES, ActionSpec, EntitySpec, FieldSpec, ProjectSpec, pluralize, to_snake
 
@@ -137,7 +138,35 @@ def staff_roles(spec: ProjectSpec, e: EntitySpec, action: ActionSpec | None = No
         return ()
     staff = {r.name for r in spec.roles if not r.self_signup}
     actions = [action] if action else spec.actions_for(e)
-    return tuple(sorted({r for a in actions if a.on_item for r in a.roles} & staff))
+    named = {r for a in actions if a.on_item for r in a.roles}
+    return tuple(sorted((named if action else named | set(e.write_roles)) & staff))
+
+
+def staff_writers(spec: ProjectSpec, e: EntitySpec) -> tuple[str, ...]:
+    """Staff roles that may change any private row of a table: the ones its write_roles name."""
+    return tuple(r for r in staff_roles(spec, e) if r in e.write_roles)
+
+
+def private_links(spec: ProjectSpec, e: EntitySpec) -> list[dict[str, Any]]:
+    """Links to private rows. A new row may only point at one the user may see, and when it is private
+    itself it belongs to the same person: the invoice a receptionist writes is the patient's."""
+    if not spec.auth:
+        return []
+    known = {x.name: x for x in spec.entities}
+    return [{"field": f.name, "model": f.references, "module": known[f.references].module,
+             "staff": staff_roles(spec, known[f.references])}
+            for f in e.foreign_keys if f.references in known and known[f.references].owned and f.references != e.name]
+
+
+def flow_tables(spec: ProjectSpec) -> dict[str, Any]:
+    """What the flow steps need to know about each table (app/actions.py)."""
+    return {e.name: {
+        "label": to_snake(e.name).replace("_", " "), "table": e.table, "owned": e.owned and spec.auth, "live": e.realtime,
+        "staff": list(staff_roles(spec, e)),
+        "inputs": {f.name: f.references for a in spec.actions_for(e) for f in a.inputs if f.references},
+        "fields": {f.name: {"type": f.type, "min": f.min, "max": f.max, "references": f.references,
+                            "transitions": f.transitions, "first": f.choices[0] if f.choices else None} for f in e.fields},
+    } for e in spec.entities}
 
 
 def access_text(e: EntitySpec, auth: bool) -> str:
@@ -183,6 +212,12 @@ def _context(spec: ProjectSpec, stack: Stack, **extra: Any) -> dict[str, Any]:
         "spec": spec,
         "stack": stack,
         "access_text": lambda e: access_text(e, spec.auth),
+        "governed": lambda e: governed(spec, e),
+        "private_links": lambda e: private_links(spec, e),
+        "staff_writers": lambda e: staff_writers(spec, e),
+        "flows_literal": pprint.pformat({f"{a.entity}.{a.name}": [s.model_dump() for s in a.steps]
+                                         for a in spec.actions if a.kind == "flow"}, width=110, sort_dicts=False),
+        "flow_tables_literal": pprint.pformat(flow_tables(spec), width=110, sort_dicts=False),
         "filter_fields": filter_fields,
         "sort_fields": sort_fields,
         "staff_roles": lambda e, action=None: staff_roles(spec, e, action),
@@ -278,15 +313,26 @@ def _invalid_payload(e: EntitySpec) -> dict[str, Any] | None:
     return None
 
 
-def _transition_case(e: EntitySpec) -> dict[str, Any] | None:
+def _transition_case(spec: ProjectSpec, e: EntitySpec) -> dict[str, Any] | None:
     """One allowed and one forbidden change of the first state machine, from its starting state."""
     for f in transition_fields(e):
         start = f.choices[0]
-        allowed = f.transitions.get(start, [])
-        forbidden = [c for c in f.choices if c != start and c not in allowed]
-        if allowed and forbidden:
-            return {"field": f.name, "allowed": allowed[0], "forbidden": forbidden[0]}
+        by_action = governed(spec, e).get(f.name, {})
+        reachable = f.transitions.get(start, [])
+        allowed = [c for c in reachable if c not in by_action]
+        forbidden = [c for c in f.choices if c != start and c not in reachable]
+        if reachable and forbidden:
+            return {"field": f.name, "allowed": allowed[0] if allowed else None, "forbidden": forbidden[0],
+                    "by_action": next((c for c in reachable if c in by_action), None)}
     return None
+
+
+def _made_by_admin(spec: ProjectSpec, e: EntitySpec) -> bool:
+    """Do the tests create this row as the admin? Yes when some roles are needed, or when it hangs on a
+    private row that the admin made (an ordinary user could not see that one)."""
+    known = {x.name: x for x in spec.entities}
+    return e.write_access == "admin" or bool(e.write_roles) or any(
+        _made_by_admin(spec, known[link["model"]]) for link in private_links(spec, e))
 
 
 def smoke_cases(spec: ProjectSpec) -> list[dict[str, Any]]:
@@ -298,8 +344,8 @@ def smoke_cases(spec: ProjectSpec) -> list[dict[str, Any]]:
         if sf:
             update[sf] = f"updated {e.module} {sf}"
         cases.append({"name": e.name, "table": e.table, "access": e.write_access, "payload": payload,
-                      "update": update, "invalid": _invalid_payload(e), "transition": _transition_case(e),
-                      "realtime": e.realtime, "roles": e.write_roles,
+                      "update": update, "invalid": _invalid_payload(e), "transition": _transition_case(spec, e),
+                      "realtime": e.realtime, "roles": e.write_roles, "by_admin": _made_by_admin(spec, e),
                       "filters": [f.name for f in filter_fields(e) if payload.get(f.name) is not None]})
     return cases
 
@@ -328,7 +374,7 @@ def edge_cases(spec: ProjectSpec) -> list[dict[str, Any]]:
         # Unknown ids everywhere: validation passes, the database must refuse it (409 or 422, never 500).
         base = {k: (999999 if isinstance(v, str) and v.startswith("@ref:") else v)
                 for k, v in smoke_cases_for(spec, e)["payload"].items()}
-        cases.append({"name": e.name, "table": e.table, "access": e.write_access, "roles": e.write_roles,
+        cases.append({"name": e.name, "table": e.table, "access": e.write_access, "roles": e.write_roles, "by_admin": _made_by_admin(spec, e),
                       "fk_payload": base if e.foreign_keys else None, "bad": _bad_values(e, base)})
     return cases
 

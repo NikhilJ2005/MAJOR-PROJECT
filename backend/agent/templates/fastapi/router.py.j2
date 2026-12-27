@@ -25,7 +25,7 @@ from app import actions  # noqa: F401
 from app.services import {{ e.module }} as service  # noqa: F401
 {% if spec.auth %}
 from app.models.user import User
-from app.security import get_current_user, require_admin, {% if spec.roles %}require_role, {% endif %}{% if e.owned %}sees_all, sees_row, {% endif %}user_id_from_header  # noqa: F401
+from app.security import get_current_user, require_admin, {% if spec.roles %}require_role, {% endif %}{% if e.owned %}sees_all, {% endif %}{% if e.owned or private_links(e) %}sees_row, {% endif %}live_updates_for  # noqa: F401
 {% endif %}
 
 router = APIRouter(prefix="/{{ e.table }}", tags=["{{ e.name }}"])
@@ -106,9 +106,7 @@ def {{ a.name }}_{{ e.module }}(
 def stream_{{ e.table }}(replay: bool = False{% if e.owned %}, token: str = ""{% endif %}):
     """Live changes as Server-Sent Events. ?replay=1 returns the recent events and ends."""
 {% if e.owned %}
-    owner_id = user_id_from_header(f"Bearer {token}")  # browsers can't send headers on EventSource
-    if owner_id is None:
-        raise ApiError(401, "pass your login token as ?token=")
+    owner_id = live_updates_for(token{% if staff_roles(e) %}, {{ staff_roles(e) }}{% endif %})
 {% endif %}
     return StreamingResponse(
         events.stream("{{ e.table }}", {% if e.owned %}owner_id{% else %}None{% endif %}, replay), media_type="text/event-stream"
@@ -130,7 +128,27 @@ def create_{{ e.module }}(
 {% if e.write_roles %}
     require_role(user, {{ tojson(e.write_roles) }})
 {% endif %}
-    obj = {{ e.name }}(**payload.model_dump(){% if e.owned %}, owner_id=user.id{% endif %})
+{% if e.owned %}
+    owner_id = user.id
+{% endif %}
+{% for link in private_links(e) %}
+    if payload.{{ link.field }} is not None:
+        from app.models.{{ link.module }} import {{ link.model }}
+
+        {{ link.module }} = db.get({{ link.model }}, payload.{{ link.field }})
+        if {{ link.module }} is None or not sees_row(user, {{ link.module }}.owner_id{% if link.staff %}, {{ link.staff }}{% endif %}):
+            raise ApiError(409, "unknown {{ link.field }}")
+{% if e.owned %}
+        owner_id = {{ link.module }}.owner_id  # a private row belongs to the person its parent belongs to
+{% endif %}
+{% endfor %}
+{% if spec.auth %}
+{% for field, states in governed(e).items() %}
+    if payload.{{ field }} in {{ tojson(states) }} and not user.is_admin:
+        raise ApiError(409, "a new {{ e.name | lower }} starts as {{ (e.fields | selectattr('name', 'equalto', field) | first).choices[0] }}")
+{% endfor %}
+{% endif %}
+    obj = {{ e.name }}(**payload.model_dump(){% if e.owned %}, owner_id=owner_id{% endif %})
     db.add(obj)
     _commit(db)
     db.refresh(obj)
@@ -213,11 +231,16 @@ def update_{{ e.module }}(
 {% if e.write_roles %}
     require_role(user, {{ tojson(e.write_roles) }})
 {% endif %}
-    obj = _get_or_404(db, item_id{% if e.owned %}, user{% endif %})
+    obj = _get_or_404(db, item_id{% if e.owned %}, user{% if staff_writers(e) %}, {{ staff_writers(e) }}{% endif %}{% endif %})
     changes = payload.model_dump(exclude_unset=True)
 {% if audit %}
     before = _row(obj)
 {% endif %}
+{% for field, states in governed(e).items() %}
+    by_action = {{ tojson(states) }}.get(changes.get("{{ field }}"))
+    if by_action and changes["{{ field }}"] != obj.{{ field }}:
+        raise ApiError(409, f"use POST {by_action}: it also applies the rules of this step")
+{% endfor %}
 {% for f in transition_fields(e) %}
     check_transition("{{ f.name }}", obj.{{ f.name }}, changes.get("{{ f.name }}"), {{ tojson(f.transitions) }})
 {% endfor %}
@@ -248,7 +271,7 @@ def delete_{{ e.module }}(
 {% if e.write_roles %}
     require_role(user, {{ tojson(e.write_roles) }})
 {% endif %}
-    obj = _get_or_404(db, item_id{% if e.owned %}, user{% endif %})
+    obj = _get_or_404(db, item_id{% if e.owned %}, user{% if staff_writers(e) %}, {{ staff_writers(e) }}{% endif %}{% endif %})
 {% if e.realtime or audit %}
     row = _row(obj)
 {% endif %}

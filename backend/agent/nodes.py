@@ -31,6 +31,7 @@ from .analysis import check_coverage, requirements_text
 from .bughunt import failing_tests, static_check, update_bugs
 from .codegen import plan_files, render_project
 from .config import settings
+from .flows import forget_steps, restore_steps
 from .frontend import UI, UIConfig, check_frontend, default_ui
 from .healing import (
     best_index,
@@ -157,6 +158,7 @@ def _design(llm: Any, state: AgentState) -> tuple[ProjectSpec, list[str], Usage]
     stack = base.stack if base else _opts(state).get("stack")
     if base:
         short = base.model_copy(update={"entities": [e.model_copy(update={"sample_rows": e.sample_rows[:3]}) for e in base.entities]})
+        short = forget_steps(short)
         user = prompts.EDIT_USER.format(spec=short.model_dump_json(indent=1, exclude={"stack"}), prompt=state["prompt"])
     else:
         user = prompts.SPEC_USER.format(prompt=state["prompt"])
@@ -177,6 +179,7 @@ def _design(llm: Any, state: AgentState) -> tuple[ProjectSpec, list[str], Usage]
         if base:
             raw["project_name"] = base.project_name  # an edit never renames the project
             _keep_sample_rows(raw, base)
+        restore_steps(raw, base)
         return _with_stack(ProjectSpec.model_validate(raw), stack), used
 
     spec, usage = design(user)
@@ -434,7 +437,10 @@ def generate(state: AgentState) -> dict[str, Any]:
             ledger.append(entry("code_generator", "designed the web app (name, colours, menu, dashboard)" if ui
                                 else "kept the default web app look", rationale, files=[UI] if ui else [],
                                 tokens=usage.total_tokens, model=model_names(usage)))
-        rule_tests = {}
+        rule_tests = blueprints.rule_tests(spec, _opts(state).get("blueprint"))
+        if rule_tests:
+            ledger.append(entry("architect", f"brought {_count_tests(rule_tests[RULE_TESTS])} business-rule tests",
+                                "they belong to this ready-made design", files=[RULE_TESTS]))
         if "rules" in jobs:
             rule_tests = _result(jobs["rules"], {})
             ledger.extend(test_ledger)

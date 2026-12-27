@@ -158,71 +158,103 @@ function tableName(entity: string) {
 }
 
 /** Tables in columns by how deep their foreign keys go (parents left, children right), with labelled links. */
-function EntityDiagram({ spec }: { spec: Spec }) {
-  const layout = useMemo(() => {
-    const entities = [...(spec.auth ? [{ name: "User", fields: [{ name: "email", type: "str" }] } as Entity] : []), ...spec.entities];
-    const byName = Object.fromEntries(entities.map((e) => [e.name, e]));
-    const depth: Record<string, number> = {};
-    const depthOf = (name: string, seen: Set<string> = new Set()): number => {
-      if (depth[name] !== undefined) return depth[name];
-      if (seen.has(name) || !byName[name]) return 0;
-      seen.add(name);
-      const parents = byName[name].fields.map((f) => f.references).filter((r): r is string => !!r && r !== name);
-      depth[name] = parents.length ? 1 + Math.max(...parents.map((p) => depthOf(p, seen))) : 0;
-      return depth[name];
-    };
-    entities.forEach((e) => depthOf(e.name));
-    const W = 168, ROW = 18, GAPX = 70, GAPY = 22;
-    const columns: Entity[][] = [];
-    entities.forEach((e) => (columns[depth[e.name]] ??= []).push(e));
-    const boxes: Record<string, { x: number; y: number; h: number; e: Entity }> = {};
-    let height = 0;
-    columns.forEach((col, ci) => {
-      let y = 0;
-      col.forEach((e) => {
-        const shown = Math.min(e.fields.length, 6);
-        const h = 30 + shown * ROW + (e.fields.length > 6 ? ROW : 0);
-        boxes[e.name] = { x: ci * (W + GAPX), y, h, e };
-        y += h + GAPY;
-      });
-      height = Math.max(height, y);
-    });
-    return { boxes, width: columns.length * (W + GAPX) - GAPX, height, W, ROW };
-  }, [spec]);
-  const { boxes, width, height, W, ROW } = layout;
-  const links = Object.values(boxes).flatMap(({ e }) =>
-    e.fields.filter((f) => f.references && boxes[f.references]).map((f) => ({ from: e.name, to: f.references!, label: f.on_delete ?? "restrict" })),
-  );
+/** The tables and how they connect: parents on the left, every line runs between the boxes, never behind one. */
+export function EntityDiagram({ spec }: { spec: Spec }) {
+  const { boxes, links, width, height } = useMemo(() => layoutDiagram(spec), [spec]);
   return (
     <div className="overflow-x-auto rounded-xl border border-ink-800 bg-ink-950 p-4">
-      <svg width={Math.max(width, 200)} height={Math.max(height, 60)} role="img" aria-label="Entity relationship diagram">
-        {links.map((l, i) => {
-          const a = boxes[l.from], b = boxes[l.to];
-          const x1 = a.x, y1 = a.y + 15, x2 = b.x + W, y2 = b.y + 15;
-          const mid = (x1 + x2) / 2;
-          return (
-            <g key={i}>
-              <path d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`} fill="none" stroke="var(--color-ink-600)" strokeWidth={1.5} />
-              <circle cx={x2} cy={y2} r={3} fill="var(--color-ink-500)" />
-              <text x={mid} y={(y1 + y2) / 2 - 4} textAnchor="middle" fontSize={10} fill="var(--color-ink-500)">{l.label}</text>
-            </g>
-          );
-        })}
-        {Object.values(boxes).map(({ x, y, h, e }) => (
+      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", minWidth: Math.min(width, 760), maxWidth: width }} role="img" aria-label="Entity relationship diagram">
+        {links.map((l) => (
+          <g key={l.key}>
+            <title>{l.title}</title>
+            <path d={l.d} fill="none" stroke="var(--color-ink-500)" strokeWidth={1.5} />
+            <circle cx={l.end[0]} cy={l.end[1]} r={3.5} fill="var(--color-signal-400)" />
+          </g>
+        ))}
+        {boxes.map(({ x, y, h, e }) => (
           <g key={e.name} transform={`translate(${x},${y})`}>
-            <rect width={W} height={h} rx={8} fill="var(--color-ink-900)" stroke="var(--color-ink-700)" />
-            <text x={10} y={20} fontSize={13} fontWeight={600} fill="var(--color-ink-50)">{e.name}</text>
-            {e.fields.slice(0, 6).map((f, i) => (
-              <text key={f.name} x={10} y={42 + i * ROW} fontSize={11} fill={f.references ? "var(--color-signal-300)" : "var(--color-ink-300)"} fontFamily="monospace">
-                {f.name}: {f.references ? `→ ${f.references}` : f.choices?.length ? "choice" : f.type}
+            <rect width={BOX.w} height={h} rx={8} fill="var(--color-ink-900)" stroke="var(--color-ink-700)" />
+            <text x={12} y={21} fontSize={13} fontWeight={600} fill="var(--color-ink-50)">{e.name}</text>
+            {e.fields.slice(0, BOX.fields).map((f, i) => (
+              <text key={f.name} x={12} y={43 + i * BOX.row} fontSize={11} fill={f.references ? "var(--color-signal-300)" : "var(--color-ink-300)"} fontFamily="monospace">
+                {fieldText(f)}
               </text>
             ))}
-            {e.fields.length > 6 && <text x={10} y={42 + 6 * ROW} fontSize={11} fill="var(--color-ink-500)">+{e.fields.length - 6} more</text>}
+            {e.fields.length > BOX.fields && <text x={12} y={43 + BOX.fields * BOX.row} fontSize={11} fill="var(--color-ink-400)">+{e.fields.length - BOX.fields} more</text>}
           </g>
         ))}
       </svg>
     </div>
   );
+}
+
+const BOX = { w: 216, row: 18, gapX: 64, gapY: 26, fields: 7 };
+
+function fieldText(f: Entity["fields"][number]): string {
+  const text = f.references ? `${f.name} → ${f.references}` : `${f.name}: ${f.choices?.length ? "choice" : f.type}`;
+  return text.length > 29 ? `${text.slice(0, 28)}…` : text;
+}
+
+function layoutDiagram(spec: Spec) {
+  const usesAccounts = spec.entities.some((e) => e.fields.some((f) => f.references === "User"));
+  const entities = [...(usesAccounts ? [{ name: "User", fields: [{ name: "name", type: "str" }, { name: "email", type: "str" }, { name: "role", type: "str" }] } as Entity] : []), ...spec.entities];
+  const byName = new Map(entities.map((e) => [e.name, e]));
+  const parentsOf = (e: Entity) => e.fields.map((f) => f.references).filter((r): r is string => !!r && r !== e.name && byName.has(r));
+  const depth = new Map<string, number>();
+  const depthOf = (name: string, seen: string[] = []): number => {
+    if (depth.has(name)) return depth.get(name)!;
+    if (seen.includes(name)) return 0;
+    const parents = parentsOf(byName.get(name)!);
+    const value = parents.length ? 1 + Math.max(...parents.map((p) => depthOf(p, [...seen, name]))) : 0;
+    depth.set(name, value);
+    return value;
+  };
+  entities.forEach((e) => depthOf(e.name));
+  const columns: Entity[][] = [];
+  entities.forEach((e) => (columns[depth.get(e.name)!] ??= []).push(e));
+
+  const boxes = new Map<string, { x: number; y: number; h: number; e: Entity; col: number }>();
+  const heightOf = (e: Entity) => 34 + Math.min(e.fields.length, BOX.fields) * BOX.row + (e.fields.length > BOX.fields ? BOX.row : 0);
+  const total = (col: Entity[]) => col.reduce((sum, e) => sum + heightOf(e) + BOX.gapY, 0);
+  const height = Math.max(...columns.map(total)) + BOX.gapY;
+  columns.forEach((col, ci) => {
+    const middle = (e: Entity) => {
+      const ys = parentsOf(e).map((p) => boxes.get(p)).filter((b) => !!b).map((b) => b!.y + b!.h / 2);
+      return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : 0;
+    };
+    let y = BOX.gapY + (height - BOX.gapY - total(col)) / 2;
+    (ci ? [...col].sort((a, b) => middle(a) - middle(b)) : col).forEach((e) => {
+      boxes.set(e.name, { x: ci * (BOX.w + BOX.gapX) + 4, y, h: heightOf(e), e, col: ci });
+      y += heightOf(e) + BOX.gapY;
+    });
+  });
+
+  /** The free height closest to y in a column: above, between or below its boxes. */
+  const lane = (col: number, y: number) => {
+    const inside = [...boxes.values()].filter((b) => b.col === col).sort((a, b) => a.y - b.y);
+    const free = [inside[0].y - BOX.gapY / 2, ...inside.map((b) => b.y + b.h + BOX.gapY / 2)];
+    return free.reduce((best, f) => (Math.abs(f - y) < Math.abs(best - y) ? f : best));
+  };
+  const links = [...boxes.values()].flatMap((child) =>
+    child.e.fields.flatMap((f, i) => {
+      const parent = f.references ? boxes.get(f.references) : undefined;
+      if (!parent || parent === child || parent.col >= child.col) return [];
+      const end: [number, number] = [parent.x + BOX.w, parent.y + 17];
+      const start: [number, number] = [child.x, child.y + 39 + Math.min(i, BOX.fields) * BOX.row];
+      const points: [number, number][] = [end];
+      for (let col = parent.col + 1; col < child.col; col++) {
+        const x = col * (BOX.w + BOX.gapX) + 4, y = lane(col, (points[points.length - 1][1] + start[1]) / 2);
+        points.push([x, y], [x + BOX.w, y]);
+      }
+      points.push(start);
+      const d = points.slice(1).reduce((path, [x, y], n) => {
+        const [px, py] = points[n], mid = (px + x) / 2;
+        return `${path} C${mid},${py} ${mid},${y} ${x},${y}`;
+      }, `M${end[0]},${end[1]}`);
+      return [{ key: `${child.e.name}.${f.name}`, d, end, title: `Every ${child.e.name} has a ${f.references} (${f.name})` }];
+    }),
+  );
+  return { boxes: [...boxes.values()], links, width: columns.length * (BOX.w + BOX.gapX) - BOX.gapX + 8, height };
 }
 
 const ACCESS_LABEL = { any_user: "every logged-in user", owner: "only the row's owner", admin: "admins only" } as const;
@@ -293,7 +325,7 @@ function PermissionMatrix({ spec, setEntity }: { spec: Spec; setEntity: (name: s
   );
 }
 
-function StateMachines({ spec }: { spec: Spec }) {
+export function StateMachines({ spec }: { spec: Spec }) {
   const machines = spec.entities.flatMap((e) =>
     e.fields.filter((f) => f.transitions && Object.keys(f.transitions).length).map((f) => ({ entity: e.name, field: f })),
   );

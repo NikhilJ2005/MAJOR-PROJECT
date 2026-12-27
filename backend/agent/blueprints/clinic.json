@@ -1,6 +1,7 @@
 {
  "id": "clinic",
  "title": "Clinic appointments",
+ "icon": "🩺",
  "keywords": [
   "clinic",
   "doctor",
@@ -8,33 +9,43 @@
   "appointment",
   "hospital",
   "booking",
-  "health"
+  "health",
+  "prescription"
  ],
- "summary": "Doctors, patients, appointments with a check-in workflow, prescriptions and billing.",
- "prompt": "A clinic system: doctors with specialties and consultation fees, patients, appointments that are booked, checked in, completed or cancelled, prescriptions, and invoices that patients pay.",
+ "summary": "Patients book free slots, doctors treat and prescribe, and every visit is billed by itself.",
+ "prompt": "A clinic system: patients book appointments with available doctors and never at a time that is taken. Receptionists check them in, doctors complete the visit and prescribe medicine, and completing a visit creates its invoice, which can be paid in parts. Patients only see their own records.",
+ "highlights": [
+  "No double booking: a doctor’s slot can be taken once",
+  "Completing a visit creates the invoice from the doctor’s fee",
+  "Patients see only their own visits, prescriptions and bills"
+ ],
  "spec": {
   "project_name": "clinic_appointments",
-  "description": "Clinic: doctors, patients, appointments, prescriptions and invoices.",
+  "description": "Book a visit, get treated, pay the bill: one clinic, everyone sees what they need.",
   "auth": true,
+  "features": [
+   "audit_log",
+   "rate_limit"
+  ],
   "roles": [
    {
-    "name": "patient"
+    "name": "patient",
+    "description": "books and pays"
    },
    {
     "name": "doctor",
-    "self_signup": false
+    "self_signup": false,
+    "description": "treats and prescribes"
    },
    {
     "name": "receptionist",
-    "self_signup": false
+    "self_signup": false,
+    "description": "runs the front desk"
    }
   ],
   "entities": [
    {
     "name": "Doctor",
-    "write_roles": [
-     "receptionist"
-    ],
     "fields": [
      {
       "name": "full_name"
@@ -58,6 +69,9 @@
       "name": "available",
       "type": "bool"
      }
+    ],
+    "write_roles": [
+     "receptionist"
     ],
     "sample_rows": [
      {
@@ -94,9 +108,6 @@
    },
    {
     "name": "Patient",
-    "write_roles": [
-     "receptionist"
-    ],
     "fields": [
      {
       "name": "full_name"
@@ -104,6 +115,9 @@
      {
       "name": "email",
       "unique": true
+     },
+     {
+      "name": "phone"
      },
      {
       "name": "birth_date",
@@ -123,52 +137,61 @@
       ]
      }
     ],
+    "write_access": "owner",
+    "write_roles": [
+     "patient",
+     "receptionist"
+    ],
     "sample_rows": [
      {
       "full_name": "Rahul Mehta",
       "email": "rahul@example.com",
       "birth_date": "1988-04-12",
-      "blood_group": "B+"
+      "blood_group": "B+",
+      "phone": "+1-555-0110"
      },
      {
       "full_name": "Emma Wilson",
       "email": "emma@example.com",
       "birth_date": "1995-09-30",
-      "blood_group": "O+"
+      "blood_group": "O+",
+      "phone": "+1-555-0111"
      },
      {
       "full_name": "Yusuf Ali",
       "email": "yusuf@example.com",
       "birth_date": "1972-01-05",
-      "blood_group": "A-"
+      "blood_group": "A-",
+      "phone": "+1-555-0112"
      },
      {
       "full_name": "Sofia Rossi",
       "email": "sofia@example.com",
       "birth_date": "2016-06-21",
-      "blood_group": "AB+"
+      "blood_group": "AB+",
+      "phone": "+1-555-0113"
      },
      {
       "full_name": "Chen Wei",
       "email": "chen@example.com",
       "birth_date": "1983-11-17",
-      "blood_group": "O-"
+      "blood_group": "O-",
+      "phone": "+1-555-0114"
      }
     ]
    },
    {
     "name": "Appointment",
-    "realtime": true,
     "fields": [
      {
       "name": "doctor_id",
-      "references": "Doctor",
-      "on_delete": "restrict"
+      "type": "int",
+      "references": "Doctor"
      },
      {
       "name": "patient_id",
-      "references": "Patient",
-      "on_delete": "cascade"
+      "type": "int",
+      "references": "Patient"
      },
      {
       "name": "starts_at",
@@ -198,6 +221,11 @@
       }
      }
     ],
+    "write_access": "owner",
+    "write_roles": [
+     "receptionist"
+    ],
+    "realtime": true,
     "sample_rows": [
      {
       "doctor_id": 1,
@@ -287,14 +315,11 @@
    },
    {
     "name": "Prescription",
-    "write_roles": [
-     "doctor"
-    ],
     "fields": [
      {
       "name": "appointment_id",
-      "references": "Appointment",
-      "on_delete": "cascade"
+      "type": "int",
+      "references": "Appointment"
      },
      {
       "name": "medicine"
@@ -308,6 +333,10 @@
       "min": 1,
       "max": 180
      }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "doctor"
     ],
     "sample_rows": [
      {
@@ -362,14 +391,11 @@
    },
    {
     "name": "Invoice",
-    "write_roles": [
-     "receptionist"
-    ],
     "fields": [
      {
       "name": "appointment_id",
-      "references": "Appointment",
-      "on_delete": "restrict"
+      "type": "int",
+      "references": "Appointment"
      },
      {
       "name": "total",
@@ -380,6 +406,10 @@
       "name": "amount_due",
       "type": "decimal",
       "min": 0
+     },
+     {
+      "name": "due_on",
+      "type": "date"
      },
      {
       "name": "status",
@@ -396,100 +426,298 @@
       }
      }
     ],
+    "write_access": "owner",
+    "write_roles": [
+     "receptionist"
+    ],
     "sample_rows": [
      {
       "appointment_id": 3,
       "total": 75,
       "amount_due": 0,
-      "status": "paid"
+      "status": "paid",
+      "due_on": "2026-11-30"
      },
      {
       "appointment_id": 2,
       "total": 60,
       "amount_due": 60,
-      "status": "open"
+      "status": "open",
+      "due_on": "2026-11-30"
      },
      {
       "appointment_id": 1,
       "total": 120,
       "amount_due": 40,
-      "status": "open"
+      "status": "open",
+      "due_on": "2026-11-30"
      }
     ]
    }
   ],
   "actions": [
    {
+    "name": "book",
+    "entity": "Doctor",
+    "path": "/{item_id}/book",
+    "kind": "flow",
+    "description": "Book a visit with this doctor.",
+    "rules": [
+     "409 if the doctor is not taking patients",
+     "409 if the time is in the past",
+     "409 if the doctor already has a visit at that time"
+    ],
+    "roles": [
+     "patient",
+     "receptionist"
+    ],
+    "inputs": [
+     {
+      "name": "patient_id",
+      "type": "int",
+      "references": "Patient"
+     },
+     {
+      "name": "starts_at",
+      "type": "datetime"
+     },
+     {
+      "name": "reason"
+     }
+    ],
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "available",
+      "op": "==",
+      "value": true,
+      "error": "this doctor is not taking patients right now"
+     },
+     {
+      "do": "count",
+      "entity": "Appointment",
+      "where": {
+       "doctor_id": "=id",
+       "starts_at": "=input.starts_at",
+       "status": [
+        "booked",
+        "checked_in"
+       ]
+      },
+      "op": "==",
+      "value": 0,
+      "error": "this doctor already has a visit at that time"
+     },
+     {
+      "do": "create",
+      "entity": "Appointment",
+      "values": {
+       "doctor_id": "=id",
+       "patient_id": "=input.patient_id",
+       "starts_at": "=input.starts_at",
+       "reason": "=input.reason",
+       "owner_id": "=input.patient_id.owner_id"
+      }
+     },
+     {
+      "do": "check",
+      "on": "new",
+      "field": "starts_at",
+      "op": ">",
+      "value": "=now",
+      "error": "choose a time in the future"
+     }
+    ]
+   },
+   {
     "name": "check_in",
     "entity": "Appointment",
     "path": "/{item_id}/check-in",
     "kind": "transition",
-    "description": "",
-    "rules": [],
+    "field": "status",
+    "target": "checked_in",
     "roles": [
      "receptionist"
     ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "checked_in"
+    "description": "The patient has arrived.",
+    "rules": []
    },
    {
     "name": "complete",
     "entity": "Appointment",
     "path": "/{item_id}/complete",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
+    "kind": "flow",
+    "description": "The visit is over: close it and write the bill.",
+    "rules": [
+     "409 unless the patient is checked in",
+     "Creates the invoice with the doctor’s fee, due in 14 days"
+    ],
     "roles": [
      "doctor"
     ],
     "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "completed"
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "completed"
+     },
+     {
+      "do": "create",
+      "entity": "Invoice",
+      "values": {
+       "appointment_id": "=id",
+       "total": "=doctor_id.fee",
+       "amount_due": "=doctor_id.fee",
+       "due_on": "=today+14",
+       "owner_id": "=owner_id"
+      }
+     }
+    ]
+   },
+   {
+    "name": "prescribe",
+    "entity": "Appointment",
+    "path": "/{item_id}/prescribe",
+    "kind": "flow",
+    "description": "Prescribe medicine for this visit.",
+    "rules": [
+     "409 unless the patient is checked in or was just seen"
+    ],
+    "roles": [
+     "doctor"
+    ],
+    "inputs": [
+     {
+      "name": "medicine"
+     },
+     {
+      "name": "dosage"
+     },
+     {
+      "name": "days",
+      "type": "int",
+      "min": 1,
+      "max": 180
+     }
+    ],
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "status",
+      "op": "in",
+      "value": [
+       "checked_in",
+       "completed"
+      ],
+      "error": "the patient has to be checked in first"
+     },
+     {
+      "do": "create",
+      "entity": "Prescription",
+      "values": {
+       "appointment_id": "=id",
+       "medicine": "=input.medicine",
+       "dosage": "=input.dosage",
+       "days": "=input.days",
+       "owner_id": "=owner_id"
+      }
+     }
+    ],
+    "available_when": {
+     "status": [
+      "checked_in",
+      "completed"
+     ]
+    }
    },
    {
     "name": "cancel",
     "entity": "Appointment",
     "path": "/{item_id}/cancel",
     "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [],
-    "inputs": [],
-    "direction": "add",
     "field": "status",
-    "target": "cancelled"
+    "target": "cancelled",
+    "roles": [
+     "patient",
+     "receptionist"
+    ],
+    "description": "Free the slot again.",
+    "rules": [
+     "409 once the patient is checked in"
+    ]
    },
    {
     "name": "mark_no_show",
     "entity": "Appointment",
     "path": "/{item_id}/mark-no-show",
     "kind": "transition",
-    "description": "",
-    "rules": [],
+    "field": "status",
+    "target": "no_show",
     "roles": [
      "receptionist"
     ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "no_show"
+    "description": "The patient did not come.",
+    "rules": []
    },
    {
     "name": "pay",
     "entity": "Invoice",
     "path": "/{item_id}/pay",
-    "kind": "adjust",
-    "description": "Record a payment.",
+    "kind": "flow",
+    "description": "Record a payment; the bill closes when nothing is left.",
     "rules": [
+     "409 if the bill is not open",
      "409 if the payment is more than the amount due"
     ],
-    "roles": [],
-    "inputs": [],
-    "direction": "subtract",
-    "field": "amount_due",
+    "roles": [
+     "patient",
+     "receptionist"
+    ],
+    "inputs": [
+     {
+      "name": "amount",
+      "type": "decimal",
+      "min": 0.01
+     }
+    ],
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "status",
+      "op": "==",
+      "value": "open",
+      "error": "this bill is not open"
+     },
+     {
+      "do": "adjust",
+      "on": "",
+      "field": "amount_due",
+      "op": "-",
+      "value": "=input.amount",
+      "error": "the payment is more than the amount due"
+     },
+     {
+      "do": "if",
+      "on": "",
+      "field": "amount_due",
+      "op": "==",
+      "value": 0,
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "paid"
+       }
+      ],
+      "otherwise": []
+     }
+    ],
     "available_when": {
      "status": [
       "open"
@@ -497,34 +725,17 @@
     }
    },
    {
-    "name": "mark_paid",
-    "entity": "Invoice",
-    "path": "/{item_id}/mark-paid",
-    "kind": "transition",
-    "description": "",
-    "rules": [],
-    "roles": [
-     "receptionist"
-    ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "paid"
-   },
-   {
     "name": "void",
     "entity": "Invoice",
     "path": "/{item_id}/void",
     "kind": "transition",
-    "description": "",
-    "rules": [],
+    "field": "status",
+    "target": "void",
     "roles": [
      "receptionist"
     ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "void"
+    "description": "Cancel the bill.",
+    "rules": []
    }
   ]
  }

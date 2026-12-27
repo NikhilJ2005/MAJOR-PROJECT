@@ -1,20 +1,32 @@
 {
  "id": "library",
  "title": "Library management",
+ "icon": "📚",
  "keywords": [
   "library",
   "book",
   "loan",
   "borrow",
   "member",
-  "librarian"
+  "librarian",
+  "reservation",
+  "fine"
  ],
- "summary": "Books with copies, members, loans with due dates, borrow and return, fines.",
- "prompt": "A library management system: books with copies available, authors, members with membership tiers, loans that are borrowed and returned with due dates, and fines that members pay.",
+ "summary": "Lending with limits, renewals, a waiting list for popular books and automatic late fees.",
+ "prompt": "A library: librarians lend books to members, at most 3 at a time and only while a copy is on the shelf. Returning a book late adds a fine, and the first person on the waiting list is told that the book is ready. Members renew a loan twice, reserve books that are out and pay their fines. Members only see their own loans.",
+ "highlights": [
+  "Lending moves a copy, checks the 3-loan limit and creates the loan in one step",
+  "Returning late adds a fine and calls the next person on the waiting list",
+  "Members see only their own loans, reservations and fines"
+ ],
  "spec": {
   "project_name": "library_management",
-  "description": "Library management: catalogue, members, loans and fines.",
+  "description": "Borrow, renew and reserve books, with fair limits and no paperwork.",
   "auth": true,
+  "features": [
+   "audit_log",
+   "rate_limit"
+  ],
   "roles": [
    {
     "name": "member",
@@ -29,9 +41,6 @@
   "entities": [
    {
     "name": "Author",
-    "write_roles": [
-     "librarian"
-    ],
     "fields": [
      {
       "name": "name"
@@ -40,6 +49,9 @@
       "name": "country",
       "required": false
      }
+    ],
+    "write_roles": [
+     "librarian"
     ],
     "sample_rows": [
      {
@@ -94,13 +106,9 @@
    },
    {
     "name": "Book",
-    "write_roles": [
-     "librarian"
-    ],
     "fields": [
      {
-      "name": "title",
-      "index": true
+      "name": "title"
      },
      {
       "name": "isbn",
@@ -108,8 +116,8 @@
      },
      {
       "name": "author_id",
-      "references": "Author",
-      "on_delete": "restrict"
+      "type": "int",
+      "references": "Author"
      },
      {
       "name": "genre",
@@ -131,6 +139,9 @@
       "type": "int",
       "min": 0
      }
+    ],
+    "write_roles": [
+     "librarian"
     ],
     "sample_rows": [
      {
@@ -154,7 +165,7 @@
       "isbn": "978-1400079278",
       "author_id": 3,
       "genre": "fiction",
-      "copies_available": 2,
+      "copies_available": 0,
       "copies_on_loan": 0
      },
      {
@@ -274,16 +285,13 @@
       "isbn": "978-0061564901",
       "author_id": 4,
       "genre": "biography",
-      "copies_available": 1,
+      "copies_available": 0,
       "copies_on_loan": 0
      }
     ]
    },
    {
     "name": "Member",
-    "write_roles": [
-     "librarian"
-    ],
     "fields": [
      {
       "name": "full_name"
@@ -320,6 +328,10 @@
       "type": "decimal",
       "min": 0
      }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "librarian"
     ],
     "sample_rows": [
      {
@@ -361,19 +373,16 @@
    },
    {
     "name": "Loan",
-    "write_roles": [
-     "librarian"
-    ],
     "fields": [
      {
       "name": "book_id",
-      "references": "Book",
-      "on_delete": "restrict"
+      "type": "int",
+      "references": "Book"
      },
      {
       "name": "member_id",
-      "references": "Member",
-      "on_delete": "cascade"
+      "type": "int",
+      "references": "Member"
      },
      {
       "name": "borrowed_on",
@@ -382,6 +391,17 @@
      {
       "name": "due_on",
       "type": "date"
+     },
+     {
+      "name": "returned_on",
+      "type": "date",
+      "required": false
+     },
+     {
+      "name": "renewals",
+      "type": "int",
+      "min": 0,
+      "max": 2
      },
      {
       "name": "status",
@@ -398,185 +418,518 @@
       }
      }
     ],
+    "write_access": "owner",
+    "write_roles": [
+     "librarian"
+    ],
+    "realtime": true,
     "sample_rows": [
      {
       "book_id": 1,
       "member_id": 1,
       "borrowed_on": "2026-10-01",
       "due_on": "2026-10-22",
-      "status": "borrowed"
+      "status": "borrowed",
+      "renewals": 0
      },
      {
       "book_id": 2,
       "member_id": 2,
       "borrowed_on": "2026-09-20",
       "due_on": "2026-10-11",
-      "status": "returned"
+      "status": "returned",
+      "renewals": 1
      },
      {
       "book_id": 2,
       "member_id": 3,
       "borrowed_on": "2026-10-10",
       "due_on": "2026-10-31",
-      "status": "borrowed"
+      "status": "borrowed",
+      "renewals": 0
      },
      {
       "book_id": 5,
       "member_id": 5,
       "borrowed_on": "2026-10-15",
       "due_on": "2026-11-05",
-      "status": "borrowed"
+      "status": "borrowed",
+      "renewals": 1
      },
      {
       "book_id": 6,
       "member_id": 4,
       "borrowed_on": "2026-08-01",
       "due_on": "2026-08-22",
-      "status": "lost"
+      "status": "lost",
+      "renewals": 0
+     }
+    ]
+   },
+   {
+    "name": "Reservation",
+    "fields": [
+     {
+      "name": "book_id",
+      "type": "int",
+      "references": "Book"
+     },
+     {
+      "name": "member_id",
+      "type": "int",
+      "references": "Member"
+     },
+     {
+      "name": "reserved_on",
+      "type": "date"
+     },
+     {
+      "name": "status",
+      "choices": [
+       "waiting",
+       "ready",
+       "collected",
+       "cancelled"
+      ],
+      "transitions": {
+       "waiting": [
+        "ready",
+        "cancelled"
+       ],
+       "ready": [
+        "collected",
+        "cancelled"
+       ]
+      }
+     }
+    ],
+    "write_access": "owner",
+    "write_roles": [
+     "librarian"
+    ],
+    "sample_rows": [
+     {
+      "book_id": 3,
+      "member_id": 1,
+      "reserved_on": "2026-10-20",
+      "status": "waiting"
+     },
+     {
+      "book_id": 18,
+      "member_id": 3,
+      "reserved_on": "2026-10-18",
+      "status": "waiting"
+     },
+     {
+      "book_id": 6,
+      "member_id": 5,
+      "reserved_on": "2026-10-12",
+      "status": "collected"
+     },
+     {
+      "book_id": 3,
+      "member_id": 2,
+      "reserved_on": "2026-10-22",
+      "status": "waiting"
+     },
+     {
+      "book_id": 8,
+      "member_id": 4,
+      "reserved_on": "2026-10-02",
+      "status": "cancelled"
      }
     ]
    }
   ],
   "actions": [
    {
-    "name": "lend_copy",
+    "name": "lend",
     "entity": "Book",
-    "path": "/{item_id}/lend-copy",
-    "kind": "move",
-    "description": "Lend copies of the book (they go from the shelf to on loan).",
+    "path": "/{item_id}/lend",
+    "kind": "flow",
+    "description": "Lend a copy to a member for 21 days.",
     "rules": [
-     "409 if not enough copies are available"
+     "409 if no copy is on the shelf",
+     "409 if the member is suspended",
+     "409 if the member already has 3 books"
     ],
     "roles": [
      "librarian"
     ],
-    "inputs": [],
-    "direction": "add",
-    "field": "copies_available",
-    "target": "copies_on_loan"
+    "inputs": [
+     {
+      "name": "member_id",
+      "type": "int",
+      "references": "Member"
+     }
+    ],
+    "steps": [
+     {
+      "do": "check",
+      "on": "input.member_id",
+      "field": "status",
+      "op": "==",
+      "value": "active",
+      "error": "this member is suspended"
+     },
+     {
+      "do": "count",
+      "entity": "Loan",
+      "where": {
+       "member_id": "=input.member_id",
+       "status": "borrowed"
+      },
+      "op": "<",
+      "value": 3,
+      "error": "this member already has 3 books"
+     },
+     {
+      "do": "adjust",
+      "on": "",
+      "field": "copies_available",
+      "op": "-",
+      "value": 1,
+      "error": "no copy is on the shelf"
+     },
+     {
+      "do": "adjust",
+      "on": "",
+      "field": "copies_on_loan",
+      "op": "+",
+      "value": 1,
+      "error": ""
+     },
+     {
+      "do": "create",
+      "entity": "Loan",
+      "values": {
+       "book_id": "=id",
+       "member_id": "=input.member_id",
+       "borrowed_on": "=today",
+       "due_on": "=today+21",
+       "renewals": 0,
+       "owner_id": "=input.member_id.owner_id"
+      }
+     },
+     {
+      "do": "each",
+      "entity": "Reservation",
+      "where": {
+       "book_id": "=this.id",
+       "member_id": "=input.member_id",
+       "status": "ready"
+      },
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "collected"
+       }
+      ],
+      "limit": 0
+     }
+    ]
    },
    {
-    "name": "return_copy",
+    "name": "reserve",
     "entity": "Book",
-    "path": "/{item_id}/return-copy",
-    "kind": "move",
-    "description": "Copies come back to the shelf.",
+    "path": "/{item_id}/reserve",
+    "kind": "flow",
+    "description": "Join the waiting list for a book that is out.",
     "rules": [
-     "409 if more copies are returned than are on loan"
+     "409 if a copy is on the shelf",
+     "409 if you are already on the list"
     ],
     "roles": [
+     "member",
      "librarian"
     ],
-    "inputs": [],
-    "direction": "add",
-    "field": "copies_on_loan",
-    "target": "copies_available"
-   },
-   {
-    "name": "add_copies",
-    "entity": "Book",
-    "path": "/{item_id}/add-copies",
-    "kind": "adjust",
-    "description": "New copies arrive.",
-    "rules": [],
-    "roles": [
-     "librarian"
+    "inputs": [
+     {
+      "name": "member_id",
+      "type": "int",
+      "references": "Member"
+     }
     ],
-    "inputs": [],
-    "direction": "add",
-    "field": "copies_available"
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "copies_available",
+      "op": "==",
+      "value": 0,
+      "error": "a copy is on the shelf: ask the desk to lend it"
+     },
+     {
+      "do": "count",
+      "entity": "Reservation",
+      "where": {
+       "book_id": "=id",
+       "member_id": "=input.member_id",
+       "status": [
+        "waiting",
+        "ready"
+       ]
+      },
+      "op": "==",
+      "value": 0,
+      "error": "already on the waiting list"
+     },
+     {
+      "do": "create",
+      "entity": "Reservation",
+      "values": {
+       "book_id": "=id",
+       "member_id": "=input.member_id",
+       "reserved_on": "=today",
+       "owner_id": "=input.member_id.owner_id"
+      }
+     }
+    ]
    },
    {
-    "name": "mark_returned",
+    "name": "return_book",
     "entity": "Loan",
-    "path": "/{item_id}/mark-returned",
-    "kind": "transition",
-    "description": "The book came back.",
+    "path": "/{item_id}/return-book",
+    "kind": "flow",
+    "description": "The book is back.",
     "rules": [
-     "409 unless the loan is borrowed"
+     "Adds a fine of 5.00 when it is late",
+     "The first person on the waiting list gets “ready”"
     ],
     "roles": [
      "librarian"
     ],
     "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "returned"
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "returned"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "returned_on",
+      "value": "=today"
+     },
+     {
+      "do": "adjust",
+      "on": "book_id",
+      "field": "copies_available",
+      "op": "+",
+      "value": 1,
+      "error": ""
+     },
+     {
+      "do": "adjust",
+      "on": "book_id",
+      "field": "copies_on_loan",
+      "op": "-",
+      "value": 1,
+      "error": ""
+     },
+     {
+      "do": "if",
+      "on": "",
+      "field": "due_on",
+      "op": "<",
+      "value": "=today",
+      "steps": [
+       {
+        "do": "adjust",
+        "on": "member_id",
+        "field": "fines_due",
+        "op": "+",
+        "value": 5,
+        "error": ""
+       }
+      ],
+      "otherwise": []
+     },
+     {
+      "do": "each",
+      "entity": "Reservation",
+      "where": {
+       "book_id": "=book_id",
+       "status": "waiting"
+      },
+      "steps": [
+       {
+        "do": "set",
+        "on": "",
+        "field": "status",
+        "value": "ready"
+       }
+      ],
+      "limit": 1
+     }
+    ]
+   },
+   {
+    "name": "renew",
+    "entity": "Loan",
+    "path": "/{item_id}/renew",
+    "kind": "flow",
+    "description": "Keep the book for 14 more days.",
+    "rules": [
+     "409 after two renewals",
+     "409 if someone is waiting for the book"
+    ],
+    "roles": [
+     "member",
+     "librarian"
+    ],
+    "inputs": [],
+    "steps": [
+     {
+      "do": "check",
+      "on": "",
+      "field": "status",
+      "op": "==",
+      "value": "borrowed",
+      "error": "this book is already back"
+     },
+     {
+      "do": "count",
+      "entity": "Reservation",
+      "where": {
+       "book_id": "=book_id",
+       "status": "waiting"
+      },
+      "op": "==",
+      "value": 0,
+      "error": "someone is waiting for this book"
+     },
+     {
+      "do": "adjust",
+      "on": "",
+      "field": "renewals",
+      "op": "+",
+      "value": 1,
+      "error": "a loan can be renewed twice"
+     },
+     {
+      "do": "set",
+      "on": "",
+      "field": "due_on",
+      "value": "=due_on+14"
+     }
+    ],
+    "available_when": {
+     "status": [
+      "borrowed"
+     ]
+    }
    },
    {
     "name": "mark_lost",
     "entity": "Loan",
     "path": "/{item_id}/mark-lost",
-    "kind": "transition",
-    "description": "The book is lost.",
+    "kind": "flow",
+    "description": "The book will not come back.",
     "rules": [
-     "409 unless the loan is borrowed"
+     "Adds a fine of 20.00"
     ],
     "roles": [
      "librarian"
     ],
     "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "lost"
+    "steps": [
+     {
+      "do": "set",
+      "on": "",
+      "field": "status",
+      "value": "lost"
+     },
+     {
+      "do": "adjust",
+      "on": "book_id",
+      "field": "copies_on_loan",
+      "op": "-",
+      "value": 1,
+      "error": ""
+     },
+     {
+      "do": "adjust",
+      "on": "member_id",
+      "field": "fines_due",
+      "op": "+",
+      "value": 20,
+      "error": ""
+     }
+    ]
    },
    {
-    "name": "charge_fine",
-    "entity": "Member",
-    "path": "/{item_id}/charge-fine",
-    "kind": "adjust",
-    "description": "Add a fine.",
-    "rules": [],
+    "name": "cancel",
+    "entity": "Reservation",
+    "path": "/{item_id}/cancel",
+    "kind": "transition",
+    "field": "status",
+    "target": "cancelled",
     "roles": [
+     "member",
      "librarian"
     ],
-    "inputs": [],
-    "direction": "add",
-    "field": "fines_due"
+    "description": "Leave the waiting list.",
+    "rules": []
    },
    {
     "name": "pay_fine",
     "entity": "Member",
     "path": "/{item_id}/pay-fine",
     "kind": "adjust",
-    "description": "The member pays (part of) their fines.",
-    "rules": [
-     "409 if the payment is larger than the fines due"
-    ],
-    "roles": [],
-    "inputs": [],
+    "field": "fines_due",
     "direction": "subtract",
-    "field": "fines_due"
+    "roles": [
+     "member",
+     "librarian"
+    ],
+    "description": "Pay (part of) the fines.",
+    "rules": [
+     "409 if the payment is more than the fines due"
+    ]
    },
    {
     "name": "suspend",
     "entity": "Member",
     "path": "/{item_id}/suspend",
     "kind": "transition",
-    "description": "Suspend borrowing.",
-    "rules": [],
+    "field": "status",
+    "target": "suspended",
     "roles": [
      "librarian"
     ],
-    "inputs": [],
-    "direction": "add",
-    "field": "status",
-    "target": "suspended"
+    "description": "Stop lending to this member.",
+    "rules": []
    },
    {
     "name": "reinstate",
     "entity": "Member",
     "path": "/{item_id}/reinstate",
     "kind": "transition",
-    "description": "Allow borrowing again.",
-    "rules": [],
+    "field": "status",
+    "target": "active",
     "roles": [
      "librarian"
     ],
-    "inputs": [],
+    "description": "Allow borrowing again.",
+    "rules": []
+   },
+   {
+    "name": "add_copies",
+    "entity": "Book",
+    "path": "/{item_id}/add-copies",
+    "kind": "adjust",
+    "field": "copies_available",
     "direction": "add",
-    "field": "status",
-    "target": "active"
+    "roles": [
+     "librarian"
+    ],
+    "description": "New copies arrive.",
+    "rules": []
    }
   ]
  }

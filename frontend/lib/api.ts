@@ -194,7 +194,11 @@ export type RunSummary = { run_id: string; prompt: string; stack: string; status
 export type Stats = { runs: number; succeeded: number; success_rate: number; avg_repairs: number; bugs_found: number; bugs_fixed: number; cost_usd: number };
 export type PreviewInfo = { running: boolean; base: string | null; docs: string | null };
 export type StartRun = { prompt: string; stack: string; codegen_mode?: string; plugins: string[]; plugins_off: string[]; review_design?: boolean; blueprint?: string };
-export type Blueprint = { id: string; title: string; summary: string; prompt: string; entities: number; actions: number };
+/** A ready-made app in the gallery. */
+export type Blueprint = {
+  id: string; title: string; icon: string; summary: string; prompt: string; highlights: string[]; roles: string[]; entities: number; actions: number;
+};
+export type BlueprintDetail = Blueprint & { spec: Spec; rule_tests: string[] };
 
 // --- login token (kept in this browser only) -------------------------------------------
 const TOKEN_KEY = "vibestack-token";
@@ -271,6 +275,7 @@ export const api = {
   start: (body: StartRun) => request<{ run_id: string; project_id: string }>("/api/projects", post(body)),
   projects: () => request<Project[]>("/api/projects"),
   blueprints: () => request<Blueprint[]>("/api/blueprints"),
+  blueprint: (id: string) => request<BlueprintDetail>(`/api/blueprints/${id}`),
   project: (id: string) => request<ProjectDetail>(`/api/projects/${id}`),
   message: (id: string, prompt: string, mode: "edit" | "fix" = "edit") =>
     request<{ run_id: string; project_id: string }>(`/api/projects/${id}/messages`, post({ prompt, mode, review_design: mode === "edit" })),

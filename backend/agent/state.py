@@ -12,12 +12,15 @@ import re
 from typing import Annotated, Any, Literal, TypedDict
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
+
+from .flows import flow_problems
 
 FieldType = Literal["str", "text", "int", "float", "decimal", "bool", "date", "datetime", "json"]
 OnDelete = Literal["cascade", "restrict", "set_null"]
 StackName = Literal["fastapi", "flask", "django"]
 WriteAccess = Literal["any_user", "owner", "admin"]
-ActionKind = Literal["custom", "transition", "adjust", "move"]
+ActionKind = Literal["custom", "transition", "adjust", "move", "flow"]
 
 # Names that clash with columns we add ourselves or with ORM internals (SQLAlchemy, Django).
 RESERVED_FIELD_NAMES = {"id", "created_at", "metadata", "registry", "query", "objects", "pk", "save", "delete", "clean"}
@@ -133,6 +136,23 @@ class EntitySpec(BaseModel):
         return self.write_access == "owner"
 
 
+class FlowStep(BaseModel):
+    """One step of a flow (agent/flows.py): what to do, on which row, with what."""
+
+    do: Literal["check", "if", "own", "count", "set", "adjust", "create", "each"]
+    on: str = ""
+    field: str = ""
+    op: Literal["==", "!=", "<", "<=", ">", ">=", "in", "not_in", "+", "-"] = "=="
+    value: Any = None
+    entity: str = ""
+    where: dict[str, Any] = Field(default_factory=dict)
+    values: dict[str, Any] = Field(default_factory=dict)
+    limit: int = 0
+    steps: list[FlowStep] = Field(default_factory=list)
+    otherwise: list[FlowStep] = Field(default_factory=list)
+    error: str = ""
+
+
 class ActionSpec(BaseModel):
     """A custom endpoint beyond CRUD, e.g. POST /orders/{item_id}/checkout."""
 
@@ -155,7 +175,7 @@ class ActionSpec(BaseModel):
         default="custom",
         description="transition: set `field` (a choices field) to `target`; adjust: add (direction add) or subtract "
         "(direction subtract) the input amount on numeric `field`; move: move the input amount from numeric `field` to "
-        "numeric `target` of the same row; custom: anything else (written by the Code Generator)",
+        "numeric `target` of the same row; custom: anything else (written by the Code Generator). Never use flow",
     )
     field: str | None = Field(default=None, description="transition/adjust/move: the field it changes")
     target: str | None = Field(default=None, description="transition: the new state; move: the field that receives")
@@ -166,6 +186,9 @@ class ActionSpec(BaseModel):
         'e.g. {"status": ["issued", "overdue"]} for pay. Keys are fields with choices; leave empty when it always '
         "applies (transitions work this out by themselves). Its rules must still refuse other states",
     )
+
+    # The verified steps of a flow. Only the ready-made designs have them; the Architect does not see them.
+    steps: SkipJsonSchema[list[FlowStep]] = Field(default_factory=list)
 
     @field_validator("name")
     @classmethod
@@ -468,7 +491,7 @@ def _clean_actions(actions: list[ActionSpec], entities: dict[str, EntitySpec]) -
             continue
         seen |= {key, route}
         _clean_action_inputs(a, set(entities))
-        _clean_pattern(a, entities[a.entity])
+        _clean_pattern(a, entities[a.entity], entities)
         _clean_available_when(a, entities[a.entity])
         out.append(a)
     return out
@@ -505,7 +528,7 @@ def _clean_action_inputs(a: ActionSpec, known: set[str]) -> None:
     a.inputs = kept
 
 
-def _clean_pattern(a: ActionSpec, ent: EntitySpec) -> None:
+def _clean_pattern(a: ActionSpec, ent: EntitySpec, entities: dict[str, EntitySpec]) -> None:
     """A pattern action the verified templates can run, or "custom" (the Code Generator writes it)."""
     fields = {f.name: f for f in ent.fields}
     number = lambda name: name in fields and fields[name].is_number
@@ -517,6 +540,10 @@ def _clean_pattern(a: ActionSpec, ent: EntitySpec) -> None:
         ok = ok and number(a.field)
     elif a.kind == "move":
         ok = ok and number(a.field) and number(a.target) and a.field != a.target
+    elif a.kind == "flow":
+        ok, a.locks = not flow_problems(a, ent, entities), True
+    if a.kind != "flow" or not ok:
+        a.steps = []
     if not ok:
         a.kind = "custom"
     if a.kind in ("adjust", "move"):
@@ -554,13 +581,14 @@ def _clean_roles(spec: ProjectSpec) -> None:
         e.write_roles, admins_only = clean(e.write_roles)
         if admins_only:
             e.write_access = "admin"
-        if e.write_access == "admin" or set(e.write_roles) == set(roles):
+        if e.write_access == "admin" or set(e.write_roles) == set(roles) and not e.owned:
             e.write_roles = []  # admins only, or everyone: nothing to check
     for a in spec.actions:
         a.roles, admins_only = clean(a.roles)
         a.admin_only = a.admin_only or admins_only
-        if a.admin_only or set(a.roles) == set(roles):
-            a.roles = []
+        private = next(e.owned for e in spec.entities if e.name == a.entity)
+        if a.admin_only or set(a.roles) == set(roles) and not private:
+            a.roles = []  # on private rows the staff roles stay: they say who may work with other people's rows
 
 
 def topo_sort(entities: list[EntitySpec]) -> list[EntitySpec]:
