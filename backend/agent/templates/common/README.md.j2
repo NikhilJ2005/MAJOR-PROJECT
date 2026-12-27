@@ -18,7 +18,7 @@ API docs: http://localhost:8000/docs
 
 The app starts with realistic demo data from the design ({{ spec.entities | length }} tables, `app/seed_data.json`),
 loaded once into an empty database. Turn it off with `SEED_DEMO_DATA=0`.
-{% if spec.auth %}In dev, log in as `{{ demo_email }}` / `{{ demo_password }}` (or press *Fill in for me* on the login screen); that account owns the demo rows.
+{% if spec.auth %}In dev, log in as `{{ demo_email }}` / `{{ demo_password }}` (an admin), or press a role on the login screen to sign in as one of the demo people. They all share that password.
 {% endif %}
 ## Security and operations
 

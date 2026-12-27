@@ -346,7 +346,7 @@ def _clean_rules(f: FieldSpec) -> None:
         f.unique, f.index, f.min, f.max, f.choices = False, False, None, None, []
 
 
-MAX_SAMPLE_ROWS = 10
+MAX_SAMPLE_ROWS = 40
 FALLBACK_SAMPLE_ROWS = 5
 
 

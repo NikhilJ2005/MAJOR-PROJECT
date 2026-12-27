@@ -15,6 +15,7 @@ from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
+from .demodata import demo_document
 from .stacks import Stack, get_stack
 from .state import FEATURES, ActionSpec, EntitySpec, FieldSpec, ProjectSpec, pluralize, to_snake
 
@@ -227,23 +228,12 @@ def render_project(spec: ProjectSpec, **extra: Any) -> dict[str, str]:
 
             files.update(frontend_files(spec))
         elif template == "@seed":
-            files[path] = json.dumps(seed_document(spec), indent=1) + "\n"
+            files[path] = json.dumps(demo_document(spec), indent=1) + "\n"
         elif template == "@openapi":
             files[path] = json.dumps(openapi_document(spec), indent=1) + "\n"
         else:
             files[path] = env.get_template(template).render(**ctx)
     return files
-
-
-def seed_document(spec: ProjectSpec) -> dict[str, Any]:
-    """The demo rows app/seed.py loads, in dependency order (parents before children)."""
-    return {"entities": [
-        {"name": e.name, "owned": e.owned and spec.auth,
-         "refs": {f.name: f.references for f in e.fields if f.references},
-         "types": {f.name: f.type for f in e.fields},
-         "rows": e.sample_rows}
-        for e in spec.entities
-    ]}
 
 
 # --------------------------------------------------------------------------- contract test data
@@ -400,6 +390,7 @@ def openapi_document(spec: ProjectSpec) -> dict[str, Any]:
         paths["/auth/register"] = {"post": {"tags": ["auth"], "requestBody": body("Credentials"), "responses": ok("201", "created")}}
         paths["/auth/login"] = {"post": {"tags": ["auth"], "requestBody": body("Credentials"), "responses": ok("200", "token")}}
         paths["/auth/me"] = {"get": {"tags": ["auth"], "security": security, "responses": ok("200", "current user")}}
+        paths["/auth/people"] = {"get": {"tags": ["auth"], "security": security, "responses": ok("200", "names for user ids")}}
         if spec.has("refresh_tokens"):
             schemas["Refresh"] = {"type": "object", "required": ["refresh_token"], "properties": {"refresh_token": {"type": "string"}}}
             paths["/auth/refresh"] = {"post": {"tags": ["auth"], "requestBody": body("Refresh"), "responses": ok("200", "new token pair")}}

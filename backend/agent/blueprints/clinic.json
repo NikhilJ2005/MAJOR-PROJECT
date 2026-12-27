@@ -217,14 +217,14 @@
       "doctor_id": 4,
       "patient_id": 4,
       "starts_at": "2026-10-28T15:00:00",
-      "reason": "Vaccination",
+      "reason": "Childhood vaccination",
       "status": "completed"
      },
      {
       "doctor_id": 5,
       "patient_id": 3,
       "starts_at": "2026-11-03T11:15:00",
-      "reason": "Knee pain",
+      "reason": "Knee pain after running",
       "status": "booked"
      },
      {
@@ -233,6 +233,55 @@
       "starts_at": "2026-10-25T08:45:00",
       "reason": "Annual check-up",
       "status": "no_show"
+     },
+     {
+      "doctor_id": 3,
+      "patient_id": 1,
+      "starts_at": "2026-10-25T08:45:00",
+      "reason": "Eczema flare-up",
+      "status": "completed"
+     },
+     {
+      "doctor_id": 1,
+      "patient_id": 2,
+      "starts_at": "2026-10-25T08:45:00",
+      "reason": "High blood pressure review",
+      "status": "completed"
+     },
+     {
+      "doctor_id": 2,
+      "patient_id": 3,
+      "starts_at": "2026-10-25T08:45:00",
+      "reason": "Persistent cough",
+      "status": "completed"
+     },
+     {
+      "doctor_id": 4,
+      "patient_id": 4,
+      "starts_at": "2026-10-25T08:45:00",
+      "reason": "Ear infection",
+      "status": "completed"
+     },
+     {
+      "doctor_id": 5,
+      "patient_id": 5,
+      "starts_at": "2026-10-25T08:45:00",
+      "reason": "Lower back pain",
+      "status": "completed"
+     },
+     {
+      "doctor_id": 3,
+      "patient_id": 2,
+      "starts_at": "2026-10-25T08:45:00",
+      "reason": "Mole check",
+      "status": "completed"
+     },
+     {
+      "doctor_id": 2,
+      "patient_id": 1,
+      "starts_at": "2026-10-25T08:45:00",
+      "reason": "Diabetes review",
+      "status": "completed"
      }
     ]
    },
@@ -263,20 +312,50 @@
     "sample_rows": [
      {
       "appointment_id": 3,
-      "medicine": "Paracetamol 250mg",
+      "medicine": "Paracetamol 250 mg",
       "dosage": "1 tablet twice a day",
       "days": 3
      },
      {
       "appointment_id": 2,
-      "medicine": "Oseltamivir 75mg",
+      "medicine": "Oseltamivir 75 mg",
       "dosage": "1 capsule twice a day",
       "days": 5
      },
      {
       "appointment_id": 1,
-      "medicine": "Aspirin 75mg",
+      "medicine": "Aspirin 75 mg",
       "dosage": "1 tablet daily",
+      "days": 90
+     },
+     {
+      "appointment_id": 4,
+      "medicine": "Ibuprofen 400 mg",
+      "dosage": "1 tablet after meals",
+      "days": 7
+     },
+     {
+      "appointment_id": 5,
+      "medicine": "Amoxicillin 500 mg",
+      "dosage": "1 capsule three times a day",
+      "days": 7
+     },
+     {
+      "appointment_id": 6,
+      "medicine": "Hydrocortisone cream 1%",
+      "dosage": "apply thinly twice a day",
+      "days": 14
+     },
+     {
+      "appointment_id": 7,
+      "medicine": "Metformin 500 mg",
+      "dosage": "1 tablet with dinner",
+      "days": 90
+     },
+     {
+      "appointment_id": 8,
+      "medicine": "Lisinopril 10 mg",
+      "dosage": "1 tablet every morning",
       "days": 90
      }
     ]

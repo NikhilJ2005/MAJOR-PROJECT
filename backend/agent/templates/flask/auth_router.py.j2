@@ -17,7 +17,7 @@ from app.database import db_session
 from app.errors import ApiError
 from app.models.user import User
 from app.schemas.user import {% if refresh %}RefreshIn, {% endif %}{% if spec.roles %}RoleChange, {% endif %}Token, UserCreate, UserRead
-from app.security import {% if spec.roles %}ROLES, {% endif %}create_access_token, current_user, hash_password, login_ok{% if spec.roles %}, require_admin, signup_role{% endif %}
+from app.security import {% if spec.roles %}ROLES, {% endif %}create_access_token, current_user, hash_password, login_ok, people{% if spec.roles %}, require_admin, signup_role{% endif %}
 
 bp = Blueprint("auth", __name__, url_prefix="/auth")
 
@@ -92,6 +92,13 @@ def logout():
 @bp.get("/me")
 def me():
     return _user_json(current_user(db_session()))
+
+
+@bp.get("/people")
+def list_people():
+    """Names for the user ids in the data."""
+    db = db_session()
+    return people(current_user(db), db.scalars(select(User).order_by(User.id).limit(500)))
 {% if spec.roles %}
 
 

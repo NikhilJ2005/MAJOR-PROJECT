@@ -61,6 +61,34 @@
      {
       "name": "R. K. Narayan",
       "country": "India"
+     },
+     {
+      "name": "Jane Austen",
+      "country": "United Kingdom"
+     },
+     {
+      "name": "Gabriel García Márquez",
+      "country": "Colombia"
+     },
+     {
+      "name": "Agatha Christie",
+      "country": "United Kingdom"
+     },
+     {
+      "name": "Yuval Noah Harari",
+      "country": "Israel"
+     },
+     {
+      "name": "Roald Dahl",
+      "country": "United Kingdom"
+     },
+     {
+      "name": "Carl Sagan",
+      "country": "USA"
+     },
+     {
+      "name": "Arundhati Roy",
+      "country": "India"
      }
     ]
    },
@@ -141,7 +169,7 @@
       "title": "Malgudi Days",
       "isbn": "978-0143039655",
       "author_id": 5,
-      "genre": "children",
+      "genre": "fiction",
       "copies_available": 6,
       "copies_on_loan": 2
      },
@@ -149,9 +177,105 @@
       "title": "The Left Hand of Darkness",
       "isbn": "978-0441478125",
       "author_id": 1,
-      "genre": "science",
+      "genre": "fiction",
       "copies_available": 1,
       "copies_on_loan": 3
+     },
+     {
+      "title": "Pride and Prejudice",
+      "isbn": "978-0141439518",
+      "author_id": 6,
+      "genre": "fiction",
+      "copies_available": 5,
+      "copies_on_loan": 0
+     },
+     {
+      "title": "One Hundred Years of Solitude",
+      "isbn": "978-0060883287",
+      "author_id": 7,
+      "genre": "fiction",
+      "copies_available": 3,
+      "copies_on_loan": 0
+     },
+     {
+      "title": "Murder on the Orient Express",
+      "isbn": "978-0062693662",
+      "author_id": 8,
+      "genre": "fiction",
+      "copies_available": 4,
+      "copies_on_loan": 0
+     },
+     {
+      "title": "Sapiens",
+      "isbn": "978-0062316097",
+      "author_id": 9,
+      "genre": "history",
+      "copies_available": 6,
+      "copies_on_loan": 0
+     },
+     {
+      "title": "Matilda",
+      "isbn": "978-0142410370",
+      "author_id": 10,
+      "genre": "children",
+      "copies_available": 7,
+      "copies_on_loan": 0
+     },
+     {
+      "title": "Cosmos",
+      "isbn": "978-0345539434",
+      "author_id": 11,
+      "genre": "science",
+      "copies_available": 3,
+      "copies_on_loan": 0
+     },
+     {
+      "title": "The God of Small Things",
+      "isbn": "978-0812979657",
+      "author_id": 12,
+      "genre": "fiction",
+      "copies_available": 2,
+      "copies_on_loan": 0
+     },
+     {
+      "title": "Norwegian Wood",
+      "isbn": "978-0375704024",
+      "author_id": 3,
+      "genre": "fiction",
+      "copies_available": 4,
+      "copies_on_loan": 0
+     },
+     {
+      "title": "Charlie and the Chocolate Factory",
+      "isbn": "978-0142410318",
+      "author_id": 10,
+      "genre": "children",
+      "copies_available": 8,
+      "copies_on_loan": 0
+     },
+     {
+      "title": "Swami and Friends",
+      "isbn": "978-0226568317",
+      "author_id": 5,
+      "genre": "children",
+      "copies_available": 3,
+      "copies_on_loan": 0
+     },
+     {
+      "title": "Pale Blue Dot",
+      "isbn": "978-0345376596",
+      "author_id": 11,
+      "genre": "science",
+      "copies_available": 2,
+      "copies_on_loan": 0
+     },
+     {
+      "title": "Paula",
+      "isbn": "978-0061564901",
+      "author_id": 4,
+      "genre": "biography",
+      "copies_available": 1,
+      "copies_on_loan": 0
      }
     ]
    },

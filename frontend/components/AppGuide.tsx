@@ -42,7 +42,7 @@ export function thingsToTry(spec: Spec): string[] {
   }
   if (spec.entities.some((e) => e.realtime)) tips.push("Open the app in a second tab: changes made in one appear live in the other.");
   const signup = (spec.roles ?? []).find((r) => r.self_signup);
-  if (signup) tips.push(`Log out and create a new account as ${aOrAn(signup.name)} to see what that kind of user can and cannot do.`);
+  if (signup) tips.push(`Sign out and press “${words(signup.name)}” on the sign-in page to see what ${aOrAn(signup.name)} can and cannot do.`);
   return tips.slice(0, 5);
 }
 
@@ -100,8 +100,8 @@ export function AppGuide({
 
       {needsLogin && demo && (
         <div className="rounded-xl border border-signal-400/40 bg-signal-400/10 p-3">
-          <p className="font-medium text-ink-50">1. Log in with the demo account</p>
-          <p className="mt-0.5 text-xs text-ink-300">It is an admin, so it can see and do everything, and it owns the sample data.</p>
+          <p className="font-medium text-ink-50">1. Log in with one click</p>
+          <p className="mt-0.5 text-xs text-ink-300">{`The app’s sign-in page has a button for ${["Admin", ...(spec?.roles ?? []).map((r) => words(r.name))].join(", ")}. Admin sees everything; the others see what their role allows.`}</p>
           <dl className="mt-2 space-y-1 font-mono text-xs">
             <div className="flex items-center gap-2 rounded-md bg-ink-950 px-2 py-1">
               <dt className="w-16 shrink-0 font-sans text-ink-400">Email</dt>
@@ -114,7 +114,7 @@ export function AppGuide({
               <Copy value={demo.password} />
             </div>
           </dl>
-          <p className="mt-2 text-xs text-ink-400">Or press <span className="text-ink-200">Fill in for me</span> on the app’s login screen.</p>
+          <p className="mt-2 text-xs text-ink-400">Or type the admin’s details yourself. All demo accounts share this password.</p>
         </div>
       )}
 

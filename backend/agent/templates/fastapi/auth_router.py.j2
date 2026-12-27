@@ -18,7 +18,7 @@ from app.database import get_db
 from app.errors import ApiError
 from app.models.user import User
 from app.schemas.user import {% if refresh %}RefreshIn, {% endif %}{% if spec.roles %}RoleChange, {% endif %}Token, UserCreate, UserRead
-from app.security import {% if spec.roles %}ROLES, {% endif %}create_access_token, get_current_user, hash_password, login_ok{% if spec.roles %}, require_admin, signup_role{% endif %}
+from app.security import {% if spec.roles %}ROLES, {% endif %}create_access_token, get_current_user, hash_password, login_ok, people{% if spec.roles %}, require_admin, signup_role{% endif %}
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -84,6 +84,12 @@ def logout(payload: RefreshIn, db: Session = Depends(get_db)):
 @router.get("/me", response_model=UserRead)
 def me(user: User = Depends(get_current_user)):
     return user
+
+
+@router.get("/people")
+def list_people(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> list[dict]:
+    """Names for the user ids in the data."""
+    return people(user, db.scalars(select(User).order_by(User.id).limit(500)))
 {% if spec.roles %}
 
 

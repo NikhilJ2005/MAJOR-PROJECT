@@ -60,6 +60,16 @@
       "name": "Andes Coffee Co.",
       "email": "orders@andes.example",
       "country": "Peru"
+     },
+     {
+      "name": "Malabar Spice House",
+      "email": "trade@malabar.example",
+      "country": "India"
+     },
+     {
+      "name": "Alpine Outdoor",
+      "email": "b2b@alpine.example",
+      "country": "Austria"
      }
     ]
    },
@@ -103,9 +113,9 @@
       "sku": "TSH-BLK-M",
       "name": "Organic tee, black, M",
       "supplier_id": 1,
-      "price": 24.0,
+      "price": 24,
       "stock_on_hand": 140,
-      "stock_reserved": 12
+      "stock_reserved": 0
      },
      {
       "sku": "USB-C-HUB7",
@@ -113,7 +123,7 @@
       "supplier_id": 2,
       "price": 39.9,
       "stock_on_hand": 58,
-      "stock_reserved": 4
+      "stock_reserved": 0
      },
      {
       "sku": "CF-ARABICA-1K",
@@ -121,21 +131,109 @@
       "supplier_id": 3,
       "price": 18.5,
       "stock_on_hand": 320,
-      "stock_reserved": 30
+      "stock_reserved": 0
      },
      {
       "sku": "HOOD-GRY-L",
       "name": "Hoodie, grey, L",
       "supplier_id": 1,
-      "price": 49.0,
+      "price": 49,
       "stock_on_hand": 6,
-      "stock_reserved": 2
+      "stock_reserved": 0
      },
      {
       "sku": "CBL-USB-C-2M",
       "name": "USB-C cable 2 m",
       "supplier_id": 2,
       "price": 9.99,
+      "stock_on_hand": 0,
+      "stock_reserved": 0
+     },
+     {
+      "sku": "TSH-WHT-S",
+      "name": "Organic tee, white, S",
+      "supplier_id": 1,
+      "price": 24,
+      "stock_on_hand": 85,
+      "stock_reserved": 0
+     },
+     {
+      "sku": "KBD-MECH-75",
+      "name": "Mechanical keyboard 75%",
+      "supplier_id": 2,
+      "price": 89,
+      "stock_on_hand": 34,
+      "stock_reserved": 0
+     },
+     {
+      "sku": "CF-DECAF-500",
+      "name": "Decaf beans 500 g",
+      "supplier_id": 3,
+      "price": 12.5,
+      "stock_on_hand": 4,
+      "stock_reserved": 0
+     },
+     {
+      "sku": "SP-CARDAMOM",
+      "name": "Green cardamom 100 g",
+      "supplier_id": 4,
+      "price": 7.9,
+      "stock_on_hand": 210,
+      "stock_reserved": 0
+     },
+     {
+      "sku": "SP-PEPPER",
+      "name": "Black pepper 250 g",
+      "supplier_id": 4,
+      "price": 6.5,
+      "stock_on_hand": 260,
+      "stock_reserved": 0
+     },
+     {
+      "sku": "BTL-STEEL-1L",
+      "name": "Steel bottle 1 l",
+      "supplier_id": 5,
+      "price": 27,
+      "stock_on_hand": 72,
+      "stock_reserved": 0
+     },
+     {
+      "sku": "PACK-DAY-22",
+      "name": "Day pack 22 l",
+      "supplier_id": 5,
+      "price": 68,
+      "stock_on_hand": 19,
+      "stock_reserved": 0
+     },
+     {
+      "sku": "LMP-HEAD-400",
+      "name": "Head lamp 400 lm",
+      "supplier_id": 5,
+      "price": 34.5,
+      "stock_on_hand": 3,
+      "stock_reserved": 0
+     },
+     {
+      "sku": "MSE-WL-SILENT",
+      "name": "Silent wireless mouse",
+      "supplier_id": 2,
+      "price": 22,
+      "stock_on_hand": 96,
+      "stock_reserved": 0
+     },
+     {
+      "sku": "SCF-WOOL",
+      "name": "Merino scarf",
+      "supplier_id": 1,
+      "price": 38,
+      "stock_on_hand": 41,
+      "stock_reserved": 0
+     },
+     {
+      "sku": "TEA-CHAI-250",
+      "name": "Masala chai 250 g",
+      "supplier_id": 4,
+      "price": 8.9,
       "stock_on_hand": 0,
       "stock_reserved": 0
      }
@@ -175,7 +273,7 @@
       "city": "Berlin"
      },
      {
-      "full_name": "Tom\u00e1s Silva",
+      "full_name": "Tomás Silva",
       "email": "tomas@example.com",
       "city": "Lisbon"
      }
@@ -276,7 +374,7 @@
       "order_id": 1,
       "product_id": 1,
       "quantity": 2,
-      "unit_price": 24.0
+      "unit_price": 24
      },
      {
       "order_id": 1,
@@ -286,9 +384,9 @@
      },
      {
       "order_id": 2,
-      "product_id": 2,
+      "product_id": 7,
       "quantity": 1,
-      "unit_price": 39.9
+      "unit_price": 89
      },
      {
       "order_id": 3,
@@ -299,8 +397,56 @@
      {
       "order_id": 4,
       "product_id": 4,
+      "quantity": 1,
+      "unit_price": 49
+     },
+     {
+      "order_id": 5,
+      "product_id": 11,
+      "quantity": 2,
+      "unit_price": 27
+     },
+     {
+      "order_id": 6,
+      "product_id": 9,
+      "quantity": 4,
+      "unit_price": 7.9
+     },
+     {
+      "order_id": 7,
+      "product_id": 12,
+      "quantity": 1,
+      "unit_price": 68
+     },
+     {
+      "order_id": 8,
+      "product_id": 14,
+      "quantity": 2,
+      "unit_price": 22
+     },
+     {
+      "order_id": 9,
+      "product_id": 10,
       "quantity": 3,
-      "unit_price": 49.0
+      "unit_price": 6.5
+     },
+     {
+      "order_id": 10,
+      "product_id": 15,
+      "quantity": 1,
+      "unit_price": 38
+     },
+     {
+      "order_id": 11,
+      "product_id": 6,
+      "quantity": 2,
+      "unit_price": 24
+     },
+     {
+      "order_id": 12,
+      "product_id": 13,
+      "quantity": 1,
+      "unit_price": 34.5
      }
     ]
    }

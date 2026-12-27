@@ -72,6 +72,16 @@ def sees_all(user: User, staff_roles: tuple[str, ...] = ()) -> bool:
     return is_admin(user) or getattr(user, "role", None) in staff_roles
 
 
+def people(me: User, users) -> list[dict]:
+    """Who the ids in the data are, to show names instead of numbers. Admins and staff see everyone; other
+    users see the staff and themselves. A name is worked out from the e-mail address, which is not shared."""
+    staff = {{ "lambda u: is_admin(u) or u.role not in SIGNUP_ROLES" if spec.roles else "is_admin" }}
+    return [
+        {"id": u.id, "name": u.email.split("@")[0].replace(".", " ").replace("_", " ").title(), "role": {{ '"admin" if is_admin(u) else u.role' if spec.roles else '"admin" if is_admin(u) else "user"' }}}
+        for u in users if u.id == me.id or staff(me) or staff(u)
+    ]
+
+
 def require_admin(user: User) -> None:
     if not is_admin(user):
         raise ApiError(403, "admin rights required")
