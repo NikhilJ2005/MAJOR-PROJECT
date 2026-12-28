@@ -45,7 +45,9 @@ validation gates), not from more machines.
 ## Railway
 1. Deploy from the repository. `railway.json` uses the Dockerfile and `/api/health`.
 2. Add a **Postgres** service and set `PLATFORM_DATABASE_URL=${{Postgres.DATABASE_URL}}`.
-3. Either keep a volume at `/data`, or set the `S3_*` variables (Cloudflare R2 has free egress).
+   Use the same region for both: every page asks the database several times. `/api/ready` shows the distance (`database_ms`).
+3. Optional: a volume at `/data`, or the `S3_*` variables (Cloudflare R2 has free egress). Without them, zips that are gone
+   after a deployment are packed again from the saved files.
 4. Optional build workers:
    1. Add a **Redis** service.
    2. Set `RUN_QUEUE=redis` and `REDIS_URL=${{Redis.REDIS_URL}}` on the web service.
