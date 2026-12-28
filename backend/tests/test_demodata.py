@@ -191,3 +191,27 @@ def test_nobody_has_decided_on_a_pending_request():
     rows = demo_document(spec)["entities"][0]["rows"]
     assert {r["status"] for r in rows} >= {"pending", "approved"}
     assert all((r["decided_by_id"] is None) == (r["status"] == "pending") for r in rows)
+
+
+def test_events_on_sale_are_still_to_come_and_years_move_along(tmp_path, monkeypatch):
+    """Seen live: every event of a ticket shop had already started, and leave allowances were stuck in 2026."""
+    status = {"name": "status", "choices": ["draft", "published", "completed", "cancelled"],
+              "transitions": {"draft": ["published"], "published": ["completed", "cancelled"]}}
+    spec = ProjectSpec.model_validate({"project_name": "shop", "auth": True, "entities": [
+        {"name": "Event", "fields": [{"name": "title"}, {"name": "starts_at", "type": "datetime"}, status],
+         "sample_rows": [{"title": f"E{i}", "starts_at": "2026-08-15T16:00:00", "status": s}
+                         for i, s in enumerate(("published", "published", "completed", "cancelled", "draft"))]},
+        {"name": "Allowance", "write_access": "owner", "fields": [{"name": "year", "type": "int"}, {"name": "days", "type": "int"}],
+         "sample_rows": [{"year": 2026, "days": 25}]},
+        {"name": "Book", "fields": [{"name": "title"}, {"name": "year", "type": "int"}], "sample_rows": [{"title": "Dune", "year": 1965}]}]})
+    document = {e["name"]: e for e in demo_document(spec)["entities"]}
+    for row in document["Event"]["rows"]:
+        assert (row["starts_at"] > "2026-01-16") == (row["status"] in ("published", "draft")), row
+    assert document["Allowance"]["types"]["year"] == "year" and document["Book"]["types"]["year"] == "int"
+
+    source = render_project(spec)["app/seed.py"].replace("from app import config\n", "config = None\n").split("def run()")[0]
+    seed: dict = {"__name__": "seed", "__file__": str(tmp_path / "seed.py")}
+    source = source.replace("config.DEV", "True")
+    exec(compile(source, "seed.py", "exec"), seed)  # noqa: S102 - our own template
+    rows = list(seed["_rows"](document["Allowance"], {}, [1] * 20, dt.date(2026, 1, 15)))
+    assert {r["year"] for r in rows} == {(dt.datetime.now(dt.UTC) + dt.timedelta(days=14)).year}
