@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import ast
+import datetime as dt
 import re
 from typing import Any
 
@@ -37,7 +38,8 @@ def valid_test_file(source: str) -> bool:
 
 def write_rule_tests(llm: Any, spec: ProjectSpec, stream: Any = None) -> tuple[str | None, Usage]:
     """Ask the Architect for tests/test_rules.py. None if the reply is unusable."""
-    system = prompts.RULE_TESTS_SYSTEM.format(helpers=prompts.TEST_HELPERS, contract=prompts.CONTRACT)
+    system = prompts.RULE_TESTS_SYSTEM.format(helpers=prompts.TEST_HELPERS, contract=prompts.CONTRACT,
+                                              today=dt.date.today().isoformat())
     user = prompts.RULE_TESTS_USER.format(
         requirements=requirements_text(spec.requirements),
         spec=spec.model_dump_json(indent=1, exclude={"requirements": True, "entities": {"__all__": {"sample_rows"}}}),
@@ -191,7 +193,7 @@ def judge(llm: Any, spec: ProjectSpec, path: str, test: str, test_code: str, arg
     system = prompts.JUDGE_SYSTEM.format(contract=prompts.CONTRACT)
     user = prompts.JUDGE_USER.format(
         requirements=requirements_text(spec.requirements), test=test, path=path,
-        test_code=test_code, argument=argument, log=log[-3000:],
+        test_code=test_code, argument=argument, log=log[-3000:], today=dt.date.today().isoformat(),
     )
     try:
         text, usage = llm.complete("strong", system, user)

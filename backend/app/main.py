@@ -113,12 +113,29 @@ class Credentials(BaseModel):
     invite_code: str | None = None
 
 
+_users: dict[int, tuple[float, dict[str, Any]]] = {}
+
+
+def known_user(user_id: int) -> dict[str, Any] | None:
+    """The account behind a login, remembered for a minute: every request asks for it."""
+    until, user = _users.get(user_id, (0.0, {}))
+    if time.monotonic() > until:
+        found = store.user_by_id(user_id)
+        if found is None:
+            return None
+        if len(_users) > 5000:
+            _users.clear()
+        _users[user_id] = (time.monotonic() + 60, found)
+        user = found
+    return dict(user)
+
+
 def current_user(authorization: str | None = Header(default=None), token: str | None = None) -> dict[str, Any]:
     """The logged-in user. The token comes from `Authorization: Bearer ...`, or `?token=` for
     links the browser opens itself (event stream, downloads)."""
     raw = authorization[7:] if authorization and authorization.startswith("Bearer ") else token
     user_id = user_id_from_token(raw)
-    user = store.user_by_id(user_id) if user_id is not None else None
+    user = known_user(user_id) if user_id is not None else None
     if user is None:
         raise HTTPException(status_code=401, detail="please log in", headers={"WWW-Authenticate": "Bearer"})
     user["is_admin"] = user["email"] in settings.admin_emails
@@ -244,7 +261,10 @@ def ready() -> dict[str, Any]:
     """Everything a build needs answers: the database, Redis (with workers) and the bucket (with S3)."""
     checks: dict[str, str] = {}
     try:
+        store.ping()  # opens a connection if needed
+        asked = time.perf_counter()
         store.ping()
+        database_ms = round((time.perf_counter() - asked) * 1000)  # more than 10: the database is far from the server
         checks["database"] = "ok"
     except Exception as exc:  # noqa: BLE001 - reported, not raised
         checks["database"] = f"down: {type(exc).__name__}"
@@ -263,7 +283,7 @@ def ready() -> dict[str, Any]:
     if any(v != "ok" for v in checks.values()):
         raise HTTPException(status_code=503, detail=checks)
     used = memory.usage()
-    return {"status": "ready", **checks, "memory_mb": {"used": used[0], "limit": used[1]} if used else None,
+    return {"status": "ready", **checks, "database_ms": database_ms, "memory_mb": {"used": used[0], "limit": used[1]} if used else None,
             "live_apps": previews.count()}
 
 

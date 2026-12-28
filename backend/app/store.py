@@ -16,8 +16,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import REAL, create_engine, inspect, text
-from sqlalchemy.exc import IntegrityError  # noqa: F401  (re-exported: duplicate email)
+from sqlalchemy import REAL, create_engine, event, inspect, text
+from sqlalchemy.exc import DisconnectionError, IntegrityError  # noqa: F401  (re-exported: duplicate email)
 
 SCHEMA = [
     """CREATE TABLE IF NOT EXISTS users (
@@ -70,13 +70,38 @@ SCHEMA = [
 RUN_COLUMNS = {"project_id": "TEXT", "parent_run_id": "TEXT", "version": "INTEGER"}
 PROJECT_COLUMNS: dict[str, str] = {"instructions": "TEXT"}  # project rules every agent follows
 
+IDLE_CHECK_S = 30  # a connection unused for longer is checked before it is used again
+
+
+def check_idle_connections(engine: Any) -> None:
+    """Hosted databases drop idle connections. Checking before every query (pool_pre_ping) doubles the wait when
+    the database is far away, so only connections that were idle for a while are checked."""
+
+    @event.listens_for(engine, "checkin")
+    def used(_: Any, record: Any) -> None:
+        record.info["used"] = time.monotonic()
+
+    @event.listens_for(engine, "checkout")
+    def check(connection: Any, record: Any, _: Any) -> None:
+        if time.monotonic() - record.info.get("used", time.monotonic()) < IDLE_CHECK_S:
+            return
+        try:
+            connection.cursor().execute("SELECT 1")
+            connection.rollback()
+        except Exception as exc:
+            raise DisconnectionError() from exc  # SQLAlchemy opens a new connection instead
+
 
 class Store:
     def __init__(self, url: str) -> None:
         sqlite = url.startswith("sqlite")
         if sqlite and url.startswith("sqlite:///"):  # a fresh machine: create the data folder first
             Path(url[len("sqlite:///"):]).parent.mkdir(parents=True, exist_ok=True)
-        self.engine = create_engine(url, connect_args={"check_same_thread": False} if sqlite else {}, pool_pre_ping=True)
+        self.engine = create_engine(url, connect_args={"check_same_thread": False} if sqlite else {})
+        check_idle_connections(self.engine)
+        # Reads need no transaction: one trip to the database instead of three (BEGIN, SELECT, ROLLBACK).
+        self.reader = self.engine if sqlite else self.engine.execution_options(isolation_level="AUTOCOMMIT")
+        self._owners: dict[str, int] = {}  # who a run belongs to never changes
         with self.engine.begin() as db:
             for statement in SCHEMA:
                 db.execute(text(statement.replace("INTEGER PRIMARY KEY", "SERIAL PRIMARY KEY") if not sqlite else statement))
@@ -94,11 +119,11 @@ class Store:
             db.execute(text("CREATE INDEX IF NOT EXISTS runs_by_project ON runs(project_id, version)"))
 
     def ping(self) -> None:
-        with self.engine.connect() as db:
+        with self.reader.connect() as db:
             db.execute(text("SELECT 1"))
 
     def _rows(self, sql: str, **args: Any) -> list[dict[str, Any]]:
-        with self.engine.connect() as db:
+        with self.reader.connect() as db:
             return [dict(r._mapping) for r in db.execute(text(sql), args)]
 
     def _one(self, sql: str, **args: Any) -> dict[str, Any] | None:
@@ -248,8 +273,14 @@ class Store:
         return self._rows("SELECT * FROM runs WHERE status = 'running' ORDER BY created_at")
 
     def run_owner(self, run_id: str) -> int | None:
-        row = self.run(run_id)
-        return row["owner_id"] if row else None
+        if run_id not in self._owners:
+            row = self._one("SELECT owner_id FROM runs WHERE id = :id", id=run_id)
+            if row is None:
+                return None
+            if len(self._owners) > 10_000:
+                self._owners.clear()
+            self._owners[run_id] = row["owner_id"]
+        return self._owners[run_id]
 
     def runs_for(self, owner_id: int, limit: int = 20) -> list[dict[str, Any]]:
         return self._rows("SELECT * FROM runs WHERE owner_id = :owner ORDER BY created_at DESC LIMIT :limit",
