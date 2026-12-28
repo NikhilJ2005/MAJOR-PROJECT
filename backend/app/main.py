@@ -40,7 +40,13 @@ from agent.stacks import STACKS
 from agent.state import ProjectSpec
 
 from . import deploy
-from .accounts import create_token, hash_password, user_id_from_token, verify_password
+from .accounts import (
+    create_token,
+    hash_password,
+    keep_secret_in,
+    user_id_from_token,
+    verify_password,
+)
 from .mcp_server import build_mcp
 from .ops import (
     Idempotency,
@@ -100,6 +106,8 @@ app.add_middleware(
 )
 
 store = Store(settings.platform_database_url)
+if settings.uses_postgres:
+    keep_secret_in(store.remember)
 manager = RunManager(store, queue=make_queue())
 deployer = deploy.Deployer(store, files=manager.files, spec=lambda run_id: (manager.snapshot(run_id) or {}).get("spec"))
 

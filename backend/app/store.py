@@ -26,6 +26,10 @@ SCHEMA = [
         password_hash TEXT NOT NULL,
         created_at DOUBLE PRECISION NOT NULL
     )""",
+    """CREATE TABLE IF NOT EXISTS platform_settings (
+        name TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS projects (
         id TEXT PRIMARY KEY,
         owner_id INTEGER NOT NULL REFERENCES users(id),
@@ -117,6 +121,12 @@ class Store:
                             db.execute(text(f"ALTER TABLE {table} ALTER COLUMN {c['name']} TYPE DOUBLE PRECISION"))
         with self.engine.begin() as db:
             db.execute(text("CREATE INDEX IF NOT EXISTS runs_by_project ON runs(project_id, version)"))
+
+    def remember(self, name: str, value: str) -> str:
+        """Keep a setting the first time; every later call returns that first value."""
+        self._write("INSERT INTO platform_settings (name, value) VALUES (:name, :value) ON CONFLICT (name) DO NOTHING",
+                    name=name, value=value)
+        return self._one("SELECT value FROM platform_settings WHERE name = :name", name=name)["value"]
 
     def ping(self) -> None:
         with self.reader.connect() as db:

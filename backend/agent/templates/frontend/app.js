@@ -79,6 +79,8 @@ async function api(method, path, body, retried) {
 }
 
 const entityByName = Object.fromEntries(CFG.entities.map((e) => [e.name, e]));
+/** The tables this person can see something in: a doctor has no use for an invoice list that is always empty. */
+const tablesFor = (me) => CFG.entities.filter((e) => !(me && !me.is_admin && (e.hidden_from || []).includes(me.role)));
 const labelOf = (e) => (UI.entities && UI.entities[e.name] && UI.entities[e.name].label) || `${e.name}s`;
 const iconOf = (e) => (UI.entities && UI.entities[e.name] && UI.entities[e.name].icon) || "•";
 const pretty = (name) => name.replace(/_id$/, "").replace(/_/g, " ");
@@ -814,7 +816,11 @@ function Value({ entity, field, row, link }) {
   if (!field.references) return display(value, field, entity.name);
   if (value === null || value === undefined) return display(null);
   const other = REFS[field.references] && REFS[field.references].get(value);
-  const text = other ? rowLabel(other, field.references) : `${nameOf(field.references)} #${value}`;
+  const loaded = REFS[field.references];
+  if (loaded && !other && entityByName[field.references] && entityByName[field.references].access === "owner") {
+    return html`<span className="text-slate-400">${`someone else’s ${nameOf(field.references).toLowerCase()}`}</span>`;  // private
+  }
+  const text = other ? rowLabel(other, field.references) : loaded && field.references === "User" ? "another user" : loaded ? `${nameOf(field.references)} #${value}` : "…";
   const target = entityByName[field.references];
   return link && target ? html`<a href=${`#/${target.table}/${value}`} className=${`font-medium text-${ACCENT}-700 hover:text-${ACCENT}-600`}>${text}</a>` : html`<span className="text-slate-600">${text}</span>`;
 }
@@ -829,7 +835,7 @@ function Rows({ entity, rows, columns, me, act, sort, onSort, empty }) {
       <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
         <tr>${columns.map((f) => html`<th key=${f.name} className="whitespace-nowrap px-4 py-3 font-medium">
           ${sortable(f) ? html`<button type="button" className="uppercase tracking-wide hover:text-slate-800" onClick=${() => onSort(sort === f.name ? `-${f.name}` : f.name)}>
-            ${pretty(f === OWNER ? "owner" : f.name)}${sort === f.name ? " ↑" : sort === `-${f.name}` ? " ↓" : ""}</button>` : pretty(f === OWNER ? "owner" : f.name)}</th>`)}<th></th></tr>
+            ${pretty(f === OWNER ? "belongs to" : f.name)}${sort === f.name ? " ↑" : sort === `-${f.name}` ? " ↓" : ""}</button>` : pretty(f === OWNER ? "belongs to" : f.name)}</th>`)}<th></th></tr>
       </thead>
       <tbody>
         ${rows.length === 0 && html`<tr><td colSpan=${columns.length + 1} className="px-4 py-12 text-center text-slate-400">${empty}</td></tr>`}
@@ -850,10 +856,14 @@ function Rows({ entity, rows, columns, me, act, sort, onSort, empty }) {
   </div>`;
 }
 
-const columnsOf = (entity, me, skip) => [
-  ...entity.fields.filter((f) => f.type !== "text" && f.type !== "json" && f.name !== skip).slice(0, 6),
-  ...(entity.access === "owner" && me && me.is_admin && !entity.fields.some((f) => f.references === "User") ? [OWNER] : []),
-];
+/** The columns of a list. Whoever sees other people's private rows (a manager, an admin) also sees whose they are,
+ * unless a column says so already: the patient of an appointment. */
+function columnsOf(entity, me, rows, skip) {
+  const fields = entity.fields.filter((f) => f.type !== "text" && f.type !== "json" && f.name !== skip).slice(0, 6);
+  const named = entity.fields.some((f) => entityByName[f.references] && entityByName[f.references].access === "owner");
+  if (entity.access !== "owner" || !me || named || !(rows || []).some((r) => r.owner_id !== me.id)) return fields;
+  return entityLabelField(entity) ? [...fields, OWNER] : [OWNER, ...fields];
+}
 
 // ---------------------------------------------------------------------------- a list
 
@@ -966,7 +976,7 @@ function EntityPage({ entity, me, toast }) {
     ${view === "kanban" && html`<${Kanban} entity=${entity} field=${machineOf(entity)} me=${me} tick=${tick} act=${act} onOpen=${openRow} toast=${toast} />`}
     ${view === "calendar" && html`<${CalendarView} entity=${entity} field=${whenOf(entity)} tick=${tick} onOpen=${openRow} toast=${toast} />`}
     ${view === "table" && (rows === null ? html`<div className="py-14 text-center text-sm text-slate-400">Loading…</div>`
-      : html`<${Rows} entity=${entity} rows=${rows} columns=${columnsOf(entity, me)} me=${me} act=${act} sort=${sort} onSort=${(s) => { setSort(s); setPage(0); }}
+      : html`<${Rows} entity=${entity} rows=${rows} columns=${columnsOf(entity, me, rows)} me=${me} act=${act} sort=${sort} onSort=${(s) => { setSort(s); setPage(0); }}
         empty=${q || only ? "Nothing matches. Try another search or status." : writer ? html`Nothing here yet. <button className=${`font-medium text-${ACCENT}-600`} onClick=${() => act.edit(null)}>Create the first one</button>` : "Nothing here yet."} />`)}
     ${view === "table" && total > size && html`<div className="mt-3 flex items-center justify-end gap-2 text-sm text-slate-500">
       <${Button} small kind="outline" disabled=${page === 0} onClick=${() => setPage(page - 1)}>Previous</${Button}>
@@ -1009,7 +1019,7 @@ function Related({ entity, link, id, again, me, toast }) {
       <h2 className="font-semibold text-slate-800">${iconOf(entity)} ${labelOf(entity)} <span className="font-normal text-slate-400">${data.total}</span></h2>
       ${writer && html`<span className="ml-auto"><${Button} small kind="outline" onClick=${() => act.edit(null, { [link.name]: id })}>+ Add</${Button}></span>`}
     </div>
-    ${data.rows.length ? html`<${Rows} entity=${entity} rows=${data.rows} columns=${columnsOf(entity, me, link.name).slice(0, 5)} me=${me} act=${act} empty="" />`
+    ${data.rows.length ? html`<${Rows} entity=${entity} rows=${data.rows} columns=${columnsOf(entity, me, data.rows, link.name).slice(0, 5)} me=${me} act=${act} empty="" />`
       : html`<p className="rounded-xl bg-white px-4 py-5 text-sm text-slate-400 ring-1 ring-slate-200">None yet.</p>`}
     ${data.total > data.rows.length && html`<p className="mt-2 text-right text-xs text-slate-400">The newest ${data.rows.length} of ${data.total}</p>`}
     ${act.dialogs}
@@ -1050,7 +1060,7 @@ function RecordPage({ entity, id, me, toast }) {
   const status = statusOf(entity);
   const machine = machineOf(entity);
   const label = entityLabelField(entity);
-  const children = CFG.entities.flatMap((c) => c.fields.filter((f) => f.references === entity.name).map((f) => [c, f]));
+  const children = tablesFor(me).flatMap((c) => c.fields.filter((f) => f.references === entity.name).map((f) => [c, f]));
   const fields = [...entity.fields.filter((f) => f.name !== label && f !== status), ...(entity.access === "owner" && row.owner_id ? [OWNER] : [])];
   return html`<div>
     ${back}
@@ -1260,7 +1270,7 @@ function Panel({ title: heading, note, items, empty }) {
 function Dashboard({ me, toast }) {
   const [tables, setTables] = useState(null);
   const cards = (UI.dashboard && UI.dashboard.length ? UI.dashboard : CFG.entities.slice(0, 4).map((e) => ({ title: labelOf(e), entity: e.name })))
-    .filter((c) => entityByName[c.entity]);
+    .filter((c) => tablesFor(me).includes(entityByName[c.entity]));
   const kindOf = (card) => card.chart || (card.over_time ? "line" : card.group_by ? "bar" : "number");
   useEffect(() => {
     (async () => {
@@ -1415,7 +1425,7 @@ function App() {
       </a>
       <nav className="space-y-1">
         ${nav("#/", !entity && route !== "audit", "⌂", "Dashboard")}
-        ${CFG.entities.map((e) => html`<div key=${e.name}>${nav(`#/${e.table}`, entity === e, iconOf(e), labelOf(e))}</div>`)}
+        ${tablesFor(me).map((e) => html`<div key=${e.name}>${nav(`#/${e.table}`, entity === e, iconOf(e), labelOf(e))}</div>`)}
         ${showAudit && nav("#/audit", route === "audit", "🧾", "Audit log")}
       </nav>
       ${me && html`<div className="mt-auto space-y-3 border-t border-slate-100 px-2 pt-4 text-sm">
@@ -1431,7 +1441,7 @@ function App() {
       <div className="space-y-2 border-b border-slate-200 bg-white px-4 py-3 md:hidden">
         <div className="flex items-center gap-2">
           <select aria-label="Page" className="flex-1 rounded-lg border border-slate-200 px-2 py-1.5 text-sm" value=${route} onChange=${(e) => (location.hash = `#/${e.target.value}`)}>
-            <option value="">Dashboard</option>${CFG.entities.map((e) => html`<option key=${e.name} value=${e.table}>${labelOf(e)}</option>`)}
+            <option value="">Dashboard</option>${tablesFor(me).map((e) => html`<option key=${e.name} value=${e.table}>${labelOf(e)}</option>`)}
             ${showAudit && html`<option value="audit">Audit log</option>`}
           </select>
           ${me && html`<button className="px-2 text-sm text-slate-500" onClick=${signOut}>Sign out</button>`}

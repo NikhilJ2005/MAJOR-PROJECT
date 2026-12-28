@@ -17,8 +17,9 @@ CONTRACT = """HTTP contract (the tests check exactly this, whatever the framewor
   user's private row (write_access "owner"), 409 duplicate value or unknown
   foreign key or a broken business rule, 422 invalid input (wrong type, not in choices, below min/above max)
 - Admins are the users whose email is listed in the ADMIN_EMAILS environment variable; they pass every
-  role check and see every private row. A staff role (self_signup false) that an action on one row names may
+  role check and see every private row. A staff role (self_signup false) that an action on the table names may
   read those private rows and call that action on them; one in the entity's write_roles may also change them.
+  Staff who may read a private row may also read the private row it belongs to (the patient of an appointment).
   Everyone else sees only their own rows. A row belongs to the user whose token created it, whatever its other
   fields say, except when it links to another private row: then it belongs to that row's owner. Linking to a
   private row the user may not see is 409. A status that a role-limited transition action sets cannot be set
@@ -88,6 +89,12 @@ Step 2, design:
   exists already and entities may reference "User".
 - write_access per entity: "owner" when rows are private to the user who created them (and admins), "admin" for
   data only staff may change, otherwise "any_user".
+  "owner" HIDES the rows from everybody else. Use it for personal things only: my orders, my requests, my
+  invoices. What other people browse, book or buy (events, courses, products, rooms, job posts) must be visible:
+  "any_user" with "write_roles" naming who manages it. Ask for every role: can it see all it needs for its work?
+- Staff see private rows of a table when they have an action on it or are in its write_roles (then also name the
+  roles that create the rows). Give them the rows that belong to it too: a front desk that checks guests in also
+  works with the extras and invoices of a stay.
 - "roles" when the description names kinds of users (client, freelancer, seller, doctor ...): a list of
   {"name", "self_signup", "description"}. self_signup false for staff roles an admin assigns (e.g.
   dispute_admin). Do not list a super admin: ADMIN_EMAILS users are super admins and pass every check.
@@ -149,6 +156,12 @@ BLUEPRINT_EXAMPLE = """
 A verified design of a similar app, as an example of the depth and style expected (adapt it to the
 description; do not copy what the description does not ask for):
 {example}"""
+
+SPEC_HIDDEN_RETRY = """Your previous design cannot work, because people cannot see what they need:
+{problems}
+Return the complete design again with this fixed and everything else unchanged. Make a table visible ("any_user"
+with "write_roles") when others browse, book or buy it. Keep personal data private: then link to something the
+role can see instead, or let staff see it through write_roles."""
 
 SPEC_COVERAGE_RETRY = """Your design does not cover these requirements: {missing}.
 Add the entities, fields, rules or actions they need and list their ids in requirement_ids.

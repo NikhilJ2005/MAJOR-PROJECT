@@ -306,7 +306,8 @@
     ],
     "write_access": "owner",
     "write_roles": [
-     "agent"
+     "agent",
+     "team_lead"
     ],
     "sample_rows": [
      {

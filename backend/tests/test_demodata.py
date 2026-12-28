@@ -180,3 +180,14 @@ def test_an_edit_keeps_the_demo_rows():
     assert [r["title"] for r in after.entity("Book").sample_rows] == [r["title"] for r in base.entity("Book").sample_rows]
     assert after.entity("Book").sample_rows[4]["pages"] == 101
     assert design_changes(base, after) == {"added": [], "changed": ["Book"], "removed": []}
+
+
+def test_nobody_has_decided_on_a_pending_request():
+    spec = ProjectSpec.model_validate({"project_name": "leave", "auth": True, "roles": [{"name": "employee"}, {"name": "manager", "self_signup": False}],
+        "entities": [{"name": "LeaveRequest", "write_access": "owner", "fields": [
+            {"name": "starts_on", "type": "date"}, {"name": "decided_by_id", "references": "User", "type": "int", "required": False},
+            {"name": "status", "choices": ["pending", "approved", "rejected"], "transitions": {"pending": ["approved", "rejected"]}}],
+            "sample_rows": [{"starts_on": "2026-01-20", "decided_by_id": 1, "status": s} for s in ("pending", "approved", "rejected")]}]})
+    rows = demo_document(spec)["entities"][0]["rows"]
+    assert {r["status"] for r in rows} >= {"pending", "approved"}
+    assert all((r["decided_by_id"] is None) == (r["status"] == "pending") for r in rows)

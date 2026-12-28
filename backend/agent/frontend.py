@@ -162,6 +162,16 @@ def moves_to(a: ActionSpec, e: EntitySpec) -> dict[str, str] | None:
     return None
 
 
+def hidden_from(spec: ProjectSpec, e: EntitySpec) -> list[str]:
+    """Staff roles for whom a private table is always empty (invoices, for a doctor): the app leaves it out."""
+    from .codegen import staff_roles
+
+    if not e.owned or not e.write_roles:
+        return []
+    sees = set(staff_roles(spec, e)) | set(e.write_roles)
+    return [r.name for r in spec.roles if not r.self_signup and r.name not in sees]
+
+
 def frontend_config(spec: ProjectSpec) -> dict[str, Any]:
     """Everything the frontend needs to know about the backend, derived from the design."""
     entities = []
@@ -171,6 +181,7 @@ def frontend_config(spec: ProjectSpec) -> dict[str, Any]:
             "table": e.table,
             "access": e.write_access,
             "roles": e.write_roles,
+            "hidden_from": hidden_from(spec, e),
             "realtime": e.realtime,
             "search": search_field(e),
             "filters": [f.name for f in filter_fields(e)],
