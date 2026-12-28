@@ -6,7 +6,9 @@ from agent.sandbox import get_sandbox
 from agent.state import ProjectSpec
 from agent.testwriter import (
     RULE_TESTS,
+    addresses,
     connect_helpers,
+    correct_addresses,
     get_test_source,
     parse_dispute,
     remove_test,
@@ -92,3 +94,23 @@ def test_own_and_parametrized_arguments_are_kept():
     source = "import pytest\n\n\n@pytest.fixture\ndef thing():\n    return 1\n\n\ndef test_own(thing, tmp_path):\n    assert thing\n"
     assert connect_helpers(source, spec) == source
     assert connect_helpers(SOURCE, spec) == SOURCE
+
+
+def test_guessed_addresses_become_the_real_ones():
+    """Seen live: the AI called /LeaveRequest/submit_request, so all of its tests failed with 404."""
+    spec = ProjectSpec.model_validate({
+        "project_name": "leave", "auth": True, "entities": [
+            {"name": "LeaveRequest", "fields": [{"name": "note"}]}, {"name": "Category", "fields": [{"name": "name"}]}],
+        "actions": [{"name": "submit_request", "entity": "LeaveRequest", "path": "/submit"},
+                    {"name": "approve", "entity": "LeaveRequest", "path": "/{item_id}/approve"}]})
+    assert "/leave_requests/submit" in addresses(spec) and "/categories/" in addresses(spec)
+    for wrong, right in {
+        '"/LeaveRequest/"': '"/leave_requests/"',
+        '"/leave-requests/submit_request"': '"/leave_requests/submit"',
+        'f"/LeaveRequests/{r[\'id\']}/approve"': 'f"/leave_requests/{r[\'id\']}/approve"',
+        "f'/leave_request/{rid}'": "f'/leave_requests/{rid}'",
+        '"/category/?name=x"': '"/categories/?name=x"',
+        '"/auth/login"': '"/auth/login"', '"/health"': '"/health"', '"/leave_requests/submit"': '"/leave_requests/submit"',
+        '"a/LeaveRequest/b"': '"a/LeaveRequest/b"',
+    }.items():
+        assert correct_addresses(f"client.get({wrong})", spec) == f"client.get({right})"

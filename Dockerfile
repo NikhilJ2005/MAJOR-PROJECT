@@ -31,6 +31,10 @@ WORKDIR /srv/backend
 # constraints.txt pins the versions the tests passed with, so a rebuild never picks up a breaking release.
 COPY backend/pyproject.toml backend/constraints.txt ./
 RUN pip install --no-cache-dir uv && uv pip install --system --no-cache -r pyproject.toml -c constraints.txt
+# Python's compiled form of every library. Without it (PYTHONDONTWRITEBYTECODE) each generated app compiles them
+# all again whenever it starts, which happens several times per build. Some standard test files never compile.
+RUN python -m compileall -q -j 0 /usr/local/lib/python3.11 > /dev/null || true
+RUN python -c "import pathlib, fastapi, sqlalchemy, json; [next(pathlib.Path(m.__file__).parent.glob('__pycache__/__init__*.pyc')) for m in (fastapi, sqlalchemy, json)]"
 COPY backend/ ./
 COPY --from=web /web/out /srv/frontend
 
