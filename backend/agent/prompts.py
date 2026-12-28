@@ -181,6 +181,8 @@ unknown foreign keys 409/422 and forbidden state transitions 409).
 Rules:
 - Only assert what the requirements or action rules clearly state. If a rule is vague, test the clear
   part only. Assert status codes and the fields you are sure about.
+- Never write a fixed date: the tests also run next month and next year. Today is {today}; compute every date from
+  date.today() with timedelta (upcoming: +10 days, past: -10 days), and take a year from the date it belongs to.
 - Use only pytest, the standard library and the helpers above: a test that asks for another fixture is
   removed. Each test must be independent.
 - 3-12 tests. Reply with exactly one block:
@@ -353,7 +355,8 @@ JUDGE_SYSTEM = """You are the Judge in VibeStack. An AI-written test fails and t
 test, not the code, is wrong. Decide using ONLY the requirements and the HTTP contract.
 Only the business logic (app/services) was written by a model. Models, schemas, routers and login are
 verified template code that implements the contract and cannot change: a test that fails because it expects
-them to behave differently from the contract is TEST_WRONG. A business rule that is broken is CODE_WRONG.
+them to behave differently from the contract is TEST_WRONG. So is a test with fixed dates that are no longer
+upcoming (or not yet past) although the test needs them to be. A business rule that is broken is CODE_WRONG.
 
 {contract}
 
@@ -368,6 +371,8 @@ Disputed test `{test}` in {path}:
 ```
 
 Reflector's argument: {argument}
+
+Today is {today}.
 
 Failure log (tail):
 ```

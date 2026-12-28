@@ -104,11 +104,18 @@ def checkpointer():
 
         url = settings.platform_database_url.replace("postgresql+psycopg://", "postgresql://", 1)
         # A pool, not one connection: hosted Postgres (Railway) drops idle connections, and a checkpoint
-        # write on a dead connection hangs the run. Connections are checked before use, recycled, and kept
+        # write on a dead connection hangs the run. Idle connections are checked before use, recycled, and kept
         # alive with TCP keepalives; several runs can save their steps at the same time.
+        def used(conn: Any) -> None:
+            conn.vibestack_used = time.monotonic()
+
+        def check(conn: Any) -> None:
+            if time.monotonic() - getattr(conn, "vibestack_used", 0) > 30:  # not before every query: it doubles the wait
+                ConnectionPool.check_connection(conn)
+
         pool = ConnectionPool(
             url, min_size=1, max_size=10, max_idle=300, max_lifetime=1800, timeout=30, open=True,
-            check=ConnectionPool.check_connection,
+            check=check, reset=used,
             kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row, "connect_timeout": 10,
                     "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 3},
         )

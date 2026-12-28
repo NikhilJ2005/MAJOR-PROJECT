@@ -15,11 +15,12 @@ server can stream them.
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -36,6 +37,8 @@ STOP_GRACE_S = 20  # after Stop, a run ends for the user within this many second
 log = logging.getLogger(__name__)
 
 TERMINAL = {"succeeded", "failed", "error"}
+STATE_TTL_S = 2.0
+STATES_KEPT = 30
 QUEUED = "queued"  # waiting in line for a free builder
 WAITING = "awaiting_approval"  # paused before any code is written, until the user approves the design
 
@@ -97,6 +100,9 @@ class RunManager:
         self.executes = queue is None if executes is None else executes
         self.runs: dict[str, Run] = {}
         self._lock = threading.RLock()
+        self._states: OrderedDict[str, tuple[float, Any]] = OrderedDict()  # run id: (good until, state)
+        self._versions: dict[str, int] = {}
+        self._states_lock = threading.Lock()
         self._building: set[str] = set()  # runs that hold a builder of this process now
         self._line: list[tuple[Run, Any]] = []  # runs waiting for one, with the input they start with
         self._durations: deque[float] = deque([60.0], maxlen=10)  # how long the last builds took
@@ -106,6 +112,32 @@ class RunManager:
     def _config(self, run_id: str) -> dict[str, Any]:
         # 3 graph steps per repair; set explicitly so a long healing run never hits LangGraph's step limit.
         return {"configurable": {"thread_id": run_id}, "recursion_limit": 40 + 3 * 30}
+
+    def _state(self, run_id: str) -> Any:
+        """The saved agent state of a run. Reading it takes several trips to the database and it is big, while one
+        page asks for it many times: a finished run's state is remembered (it never changes), a running one's for
+        a moment."""
+        now = time.monotonic()
+        with self._states_lock:
+            known = self._states.get(run_id)
+            if known and now < known[0]:
+                self._states.move_to_end(run_id)
+                return known[1]
+            version = self._versions.get(run_id, 0)
+        state = self.graph.get_state(self._config(run_id))
+        finished = state.values.get("status") in TERMINAL and not state.next
+        with self._states_lock:
+            if self._versions.get(run_id, 0) == version:  # nothing happened while it was read
+                self._states[run_id] = (now + (3600 if finished else STATE_TTL_S), state)
+                while len(self._states) > STATES_KEPT:
+                    self._states.popitem(last=False)
+        return state
+
+    def _changed(self, run_id: str) -> None:
+        """An agent finished a step, or the user decided something: read the state again."""
+        with self._states_lock:
+            self._states.pop(run_id, None)
+            self._versions[run_id] = self._versions.get(run_id, 0) + 1
 
     def cancel(self, run_id: str) -> None:
         """Stop a run: it ends after the agent working now (a run waiting for approval ends at once)."""
@@ -119,14 +151,14 @@ class RunManager:
                 self._line.remove(in_line)
                 self._tell_line()
         if in_line:
-            values = self.graph.get_state(self._config(run_id)).values
+            values = self._state(run_id).values
             run.status = "failed"
             self.store.finish_run(run_id, "failed", values or {})
             run.emit({"type": "error", "message": "Stopped: stopped by you, before it started."})
             run.emit({"type": "status", "status": "failed"})
             return
         if self.waiting_for_approval(run_id) and not (run and run.worker and run.worker.is_alive()):
-            values = self.graph.get_state(self._config(run_id)).values
+            values = self._state(run_id).values
             self.store.finish_run(run_id, "failed", values or {})
             if run is not None:
                 run.status = "failed"
@@ -151,7 +183,7 @@ class RunManager:
             run.finished_by_watchdog = True
             run.status = "failed"
             try:
-                values = self.graph.get_state(self._config(run.id)).values
+                values = self._state(run.id).values
             except Exception:  # noqa: BLE001 - the run is still recorded as stopped
                 values = {}
             self.store.finish_run(run.id, "failed", values or {})
@@ -209,9 +241,9 @@ class RunManager:
         with self._lock:
             base = None
             if base_run_id:
-                values = self.graph.get_state(self._config(base_run_id)).values
+                values = self._state(base_run_id).values
                 if values.get("spec"):
-                    base = {"run_id": base_run_id, "spec": values["spec"], "files": dict(values.get("files") or {}),
+                    base = {"run_id": base_run_id, "spec": copy.deepcopy(values["spec"]), "files": dict(values.get("files") or {}),
                             "template_files": dict(values.get("template_files") or {}),
                             "plugin_choices": list(values.get("plugin_choices") or []),
                             "failed": values.get("status") != "succeeded"}
@@ -241,7 +273,7 @@ class RunManager:
         for row in self.store.unfinished_runs():
             if row["id"] in self.runs:
                 continue
-            snapshot = self.graph.get_state(self._config(row["id"]))
+            snapshot = self._state(row["id"])
             run = Run(id=row["id"], prompt=row["prompt"], created_at=row["created_at"])
             self.runs[run.id] = run
             if not snapshot.values or not snapshot.next:
@@ -274,7 +306,7 @@ class RunManager:
             run = Run(id=run_id, prompt=record["prompt"], created_at=record["created_at"], queue=self.queue)
             self.runs[run_id] = run
             if graph_input is None:  # continue an interrupted run from its last checkpoint
-                snapshot = self.graph.get_state(self._config(run_id))
+                snapshot = self._state(run_id)
                 if not snapshot.values or not snapshot.next:
                     run.status = "error"
                     self.store.finish_run(run_id, "error", snapshot.values or {})
@@ -292,7 +324,7 @@ class RunManager:
             self.runs.pop(run_id, None)
 
     def waiting_for_approval(self, run_id: str) -> bool:
-        snapshot = self.graph.get_state(self._config(run_id))
+        snapshot = self._state(run_id)
         return bool(snapshot.next) and any(getattr(t, "interrupts", ()) for t in snapshot.tasks)
 
     def approve(self, run_id: str, decision: dict[str, Any]) -> None:
@@ -318,6 +350,7 @@ class RunManager:
         pruned = 0
         for run_id in self.store.prunable_runs(time.time() - days * 86400):
             self.graph.checkpointer.delete_thread(run_id)
+            self._changed(run_id)
             self.store.mark_pruned(run_id)
             pruned += 1
         if pruned:
@@ -344,6 +377,7 @@ class RunManager:
                 return
             if isinstance(graph_input, dict):  # saved, so a restart does not lose a run that never started
                 self.graph.update_state(self._config(run.id), graph_input, as_node="__start__")
+                self._changed(run.id)
                 graph_input = None  # continue from there
             run.status = QUEUED
             self._line.insert(0 if first else len(self._line), (run, graph_input))
@@ -375,12 +409,14 @@ class RunManager:
         # Model calls, tool loops and parallel jobs check this every second (agent.llm.raise_if_stopped), so
         # Stop and the run deadline end a run even while an agent is stuck waiting on a model.
         stop_token = stop_check.set(lambda: self._stop_reason(run, started))
+        self._changed(run.id)
         try:
             try:
                 stopped = self._stream(run, graph_input, config, started)
             except RunStopped as exc:
                 stopped = str(exc) or "stopped by you"
-            values = self.graph.get_state(config).values
+            self._changed(run.id)
+            values = self._state(run.id).values
             if stopped:
                 run.status = "failed"
                 run.emit({"type": "error", "message": f"Stopped: {stopped}. The last finished step is kept."})
@@ -396,8 +432,9 @@ class RunManager:
             log.exception("run %s crashed", run.id)
             run.status = "error"
             run.emit({"type": "error", "message": f"{type(exc).__name__}: {exc}"})
+            self._changed(run.id)
             try:
-                values = self.graph.get_state(config).values
+                values = self._state(run.id).values
             except Exception:  # noqa: BLE001 - the run is still recorded as finished below
                 values = None
         finally:
@@ -421,6 +458,7 @@ class RunManager:
                 else:  # what an agent is doing right now (agent.ledger.progress)
                     run.emit({"type": "progress", "node": update.get("node"), "text": update.get("text")})
                 continue
+            self._changed(run.id)
             for node, delta in update.items():
                 if node.startswith("__"):  # "__interrupt__": the run paused (see waiting_for_approval)
                     continue
@@ -442,7 +480,7 @@ class RunManager:
         return None
 
     def snapshot(self, run_id: str) -> dict[str, Any] | None:
-        values = self.graph.get_state(self._config(run_id)).values
+        values = self._state(run_id).values
         run = self.get_run(run_id)
         if not values:
             record = self.store.run(run_id) if run is None else None
@@ -496,18 +534,18 @@ class RunManager:
         }
 
     def files(self, run_id: str) -> dict[str, str]:
-        return dict(self.graph.get_state(self._config(run_id)).values.get("files") or {})
+        return dict(self._state(run_id).values.get("files") or {})
 
     def draft_files(self, run_id: str) -> dict[str, str]:
         """The verified template build of a run: works at once, with custom actions not written yet."""
-        return dict(self.graph.get_state(self._config(run_id)).values.get("template_files") or {})
+        return dict(self._state(run_id).values.get("template_files") or {})
 
     def file(self, run_id: str, path: str) -> str | None:
-        values = self.graph.get_state(self._config(run_id)).values
+        values = self._state(run_id).values
         return (values.get("files") or {}).get(path)
 
     def artifact(self, run_id: str) -> str | None:
-        return self.graph.get_state(self._config(run_id)).values.get("artifact_path")
+        return self._state(run_id).values.get("artifact_path")
 
 
 def _budget(spec: dict | None) -> float:

@@ -34,6 +34,7 @@ from .config import settings
 from .flows import forget_steps, restore_steps
 from .frontend import UI, UIConfig, check_frontend, default_ui
 from .healing import (
+    back_and_forth,
     best_index,
     classify_error,
     editable,
@@ -710,7 +711,11 @@ def reflect(state: AgentState) -> dict[str, Any]:
 
     llm = run_llm(state)
     rung = repair_rung(state.get("heal_history", []), llm is not None)
-    if llm is not None and path and rung in ("cheap", "strong"):
+    if llm is not None and (rivals := back_and_forth(state.get("heal_history", []))):
+        progress("reflect", "Two tests contradict each other: the judge decides which one is wrong…")
+        changed, diagnosis, usage = _settle_rivals(llm, {**state, "files": files, "validation": v}, rivals)
+        agent = "judge" if changed else agent
+    if llm is not None and path and rung in ("cheap", "strong") and not changed:
         try:
             if attempt > 1:  # the first repair always happens
                 check_budget(state.get("usage"),
@@ -719,7 +724,9 @@ def reflect(state: AgentState) -> dict[str, Any]:
             targets = targets or [path]
             progress("reflect", f"Repairing {', '.join(targets)} with the {rung} model…")
             agent = f"reflector ({rung})"
+            judged = usage
             text, usage, changed, diagnosis, tool_calls = _repair_files(llm, rung, state, targets, attempt)
+            usage.add(judged)
             if not changed:
                 changed, note, agent, more = _settle_disputes(llm, state, parse_dispute(text), diagnosis, agent)
                 diagnosis = note or diagnosis
@@ -876,11 +883,28 @@ def _settle_disputes(llm: Any, state: AgentState, dispute: tuple[str, str] | Non
     return changed, f"{diagnosis} | " + "; ".join(notes), "judge", usage
 
 
-def _settle_dispute(llm: Any, state: AgentState, test: str, argument: str) -> tuple[dict[str, str], str, str, Usage]:
+def _settle_rivals(llm: Any, state: AgentState, rivals: list[str]) -> tuple[dict[str, str], str, Usage]:
+    """Repairs go back and forth between these tests: remove the first one the judge finds wrong."""
+    usage, notes = Usage(), []
+    for test in rivals:
+        path, _, name = test.partition("::")
+        others = ", ".join(t.split("::")[-1] for t in rivals if t != test)
+        argument = (f"Every repair that makes {name} pass breaks {others}, and the other way round, so the tests contradict "
+                    "each other. Is this the wrong one, for example because its fixed dates are no longer in the future?")
+        changed, note, _, used = _settle_dispute(llm, state, name, argument, path)
+        usage.add(used)
+        notes.append(note)
+        if changed:
+            return changed, "; ".join(notes), usage
+    return {}, "; ".join(notes), usage
+
+
+def _settle_dispute(llm: Any, state: AgentState, test: str, argument: str, path: str | None = None
+                    ) -> tuple[dict[str, str], str, str, Usage]:
     """The Reflector says an AI-written test is wrong: the Judge decides; a wrong test is removed."""
     files = state["files"]
     failing = {name: path for path, name in failing_tests(state["validation"]["log"])}
-    path = failing.get(test) or next((p for n, p in failing.items() if n.split("[")[0] == test.split("[")[0]), None)
+    path = path or failing.get(test) or next((p for n, p in failing.items() if n.split("[")[0] == test.split("[")[0]), None)
     if path not in AI_TEST_FILES:
         return {}, f"dispute rejected: {test} is a contract test and cannot be removed", "judge", Usage()
     code = get_test_source(files[path], test) or ""

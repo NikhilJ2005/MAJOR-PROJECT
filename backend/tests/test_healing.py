@@ -211,3 +211,35 @@ def test_several_failing_services_are_targeted_in_one_attempt():
     # Bid has no actions in this design, so its router failure points at app/services/bid.py (its business logic).
     assert failing_targets(log, files, spec, "app/services/milestone.py") == ["app/services/milestone.py", "app/services/bid.py"]
     assert failing_targets(log, files, spec, None, limit=1) == ["app/services/milestone.py"]
+
+
+def test_contradicting_tests_are_noticed():
+    """Seen live: with fixed dates in the tests, fixing one test broke the other and back again, until the end."""
+    from agent.healing import back_and_forth
+
+    a, b = "tests/test_rules.py::test_a", "tests/test_rules.py::test_b"
+    history = [{"failed_tests": f, "transient": False} for f in ([a], [a], [b], [a])]
+    assert back_and_forth(history) == [a, b]
+    assert back_and_forth(history[:3]) == [] and back_and_forth(history[:2]) == []
+    assert back_and_forth([{"failed_tests": f, "transient": False} for f in ([a, b], [b], [a, b])]) == []
+
+
+def test_the_judge_settles_a_contradiction():
+    from agent.nodes import _settle_rivals
+    from tests.specs import SHOP
+
+    source = "def test_a(client):\n    assert client\n\n\ndef test_b(client):\n    assert client\n"
+    asked = []
+
+    class Judge:
+        def complete(self, role, system, user, **_):
+            from agent.llm import Usage
+
+            asked.append(user)
+            return "VERDICT: " + ("CODE_WRONG: a rule" if "Disputed test `test_a`" in user else "TEST_WRONG: old dates"), Usage()
+
+    state = {"files": {"tests/test_rules.py": source}, "spec": ProjectSpec.model_validate(SHOP).model_dump(),
+             "validation": {"log": "FAILED tests/test_rules.py::test_a - assert 1"}}
+    changed, note, _ = _settle_rivals(Judge(), state, ["tests/test_rules.py::test_a", "tests/test_rules.py::test_b"])
+    assert "test_b" not in changed["tests/test_rules.py"] and "test_a" in changed["tests/test_rules.py"]
+    assert "judge removed test_b" in note and "Today is 20" in asked[0]

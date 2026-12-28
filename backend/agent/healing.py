@@ -291,6 +291,16 @@ def regressed(history: list[dict]) -> bool:
     return bool(history) and best is not None and not history[-1].get("transient") and score(history[-1]) < score(history[best])
 
 
+def back_and_forth(history: list[dict]) -> list[str]:
+    """Tests that contradict each other: repairing one breaks the other and back again. No code can pass both, so
+    one of them is wrong. Returns them, or nothing."""
+    last = [set(h.get("failed_tests") or []) for h in _real(history)[-3:]]
+    if len(last) < 3 or not last[0] or not last[1] or last[0] != last[2] or last[0] & last[1]:
+        return []
+    both = sorted(last[0] | last[1])
+    return both if len(both) <= 4 else []
+
+
 def trailing_transient(history: list[dict]) -> int:
     count = 0
     for entry in reversed(history):
