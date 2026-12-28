@@ -2,7 +2,7 @@
 
 **Describe an app in plain English. Eight AI agents design it, build it, test it, repair their own mistakes and run it live.** You get a full-stack web app: a React frontend on a FastAPI, Flask or Django backend, with a database, logins, roles and tests.
 
-**[Try it live](https://major-project-production-9770.up.railway.app/)** · [Guide](https://major-project-production-9770.up.railway.app/guide/)
+* · [Guide](https://major-project-production-9770.up.railway.app/guide/)
 
 | Start page | The design, before anything is built | A generated app |
 |---|---|---|
