@@ -33,7 +33,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from agent import blueprints, plugins, storage
+from agent import blueprints, memory, plugins, storage
 from agent.codegen import DEMO_EMAIL, DEMO_PASSWORD
 from agent.config import settings
 from agent.stacks import STACKS
@@ -61,6 +61,7 @@ setup_sentry()
 log = logging.getLogger("vibestack")
 
 previews = PreviewManager()
+memory.on_shortage(previews.free)  # a build that needs memory puts unused live apps to sleep
 
 
 @asynccontextmanager
@@ -261,7 +262,9 @@ def ready() -> dict[str, Any]:
             checks["storage"] = f"down: {type(exc).__name__}"
     if any(v != "ok" for v in checks.values()):
         raise HTTPException(status_code=503, detail=checks)
-    return {"status": "ready", **checks}
+    used = memory.usage()
+    return {"status": "ready", **checks, "memory_mb": {"used": used[0], "limit": used[1]} if used else None,
+            "live_apps": previews.count()}
 
 
 @app.get("/api/metrics", response_class=PlainTextResponse)

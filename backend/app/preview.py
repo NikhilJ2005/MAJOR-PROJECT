@@ -28,8 +28,9 @@ from typing import IO
 
 import httpx
 
+from agent import memory
 from agent.config import settings
-from agent.sandbox import LocalSandbox, free_port, write_tree
+from agent.sandbox import KILLED, LocalSandbox, free_port, write_tree
 from agent.stacks import get_stack
 
 log = logging.getLogger(__name__)
@@ -156,7 +157,7 @@ class PreviewManager:
         log.info("waking preview %s", preview.run_id)
         return self._boot(preview)
 
-    def _boot(self, preview: Preview) -> Preview:
+    def _boot(self, preview: Preview, again: bool = True) -> Preview:
         with self._lock:
             if self._previews.get(preview.run_id) is not preview:
                 raise PreviewError("this preview was closed")
@@ -164,6 +165,8 @@ class PreviewManager:
             preview.last_used = time.time()
             self.tidy()
             self._make_room(self.most - 1)
+            self.free(memory.APP_MB)
+            self._sandbox.hand_over(preview.workdir)
             preview.port = free_port()
             preview.logfile = open(preview.workdir / "preview.log", "w")  # noqa: SIM115 - owned by the process
             args = get_stack(preview.stack).boot_args(preview.port, root_path=preview.public_path)
@@ -191,6 +194,9 @@ class PreviewManager:
             time.sleep(0.1)
         log_path = preview.workdir / "preview.log"
         output = log_path.read_text()[-2000:] if log_path.exists() else ""
+        code = preview.proc.poll() if preview.proc else None
+        if again and self._sandbox.check_user(f"{output}\n{KILLED if code is not None and code < 0 else ''}", preview.workdir):
+            return self._boot(preview, again=False)  # not the app's fault: once more, with another user if needed
         self.stop(preview.run_id)
         raise PreviewError(f"generated app did not start:\n{output}")
 
@@ -228,6 +234,17 @@ class PreviewManager:
             if p.ready and (now - p.last_used > IN_USE_S or surplus > self.most):
                 self._sleep(p)
                 surplus -= 1
+
+    def free(self, mb: int) -> None:
+        """Put live apps to sleep, unused for longest first, until this much memory is free. On a full server a
+        sleeping app, which wakes in a second, is better than a killed one."""
+        with self._lock:
+            for p in sorted((p for p in self._previews.values() if p.alive and p.ready), key=lambda p: p.last_used):
+                left = memory.free_mb()
+                if left is None or left >= mb:
+                    return
+                log.info("only %d MB free: preview %s makes room", left, p.run_id)
+                self._sleep(p)
 
     def _remove(self, run_id: str) -> None:
         p = self._previews.pop(run_id, None)

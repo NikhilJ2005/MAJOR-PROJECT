@@ -96,6 +96,8 @@ Every generated project contains:
   - Each brings tests of its own business rules, which pass in FastAPI, Flask and Django.
 - **Built for several visitors at once:**
   - Builds beyond `MAX_CONCURRENT_RUNS` wait in line. The page shows the place and a rough wait, and a restart does not lose the line.
+  - The server reads its real memory limit and puts unused live apps to sleep before a build would run out of it (`agent/memory.py`).
+  - Generated code runs as a random unprivileged user, because Linux counts a user's threads over the whole host and a shared host can use up a common id's limit.
   - Live apps beyond `MAX_PREVIEWS` go to sleep instead of being closed. The next click wakes one in about a second, with its data and logins.
 - **Guided prompts and project rules:** six complete descriptions to start from, a short form that writes one, and per-project rules that every agent follows.
 - **Realistic demo data, without AI:** the design's few sample rows grow into an app that looks used (`agent/demodata.py`). There are named people with accounts for every role, dozens of linked records, dates that always sit around today, statuses that agree with those dates, and totals and stock counts that add up.

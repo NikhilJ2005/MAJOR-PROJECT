@@ -17,15 +17,18 @@ is the isolation boundary. A Docker backend can implement the same protocol.
 from __future__ import annotations
 
 import contextvars
+import logging
 import os
 import pwd
 import resource
+import secrets
 import shutil
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
@@ -34,6 +37,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from . import memory
 from .codegen import DEMO_EMAIL
 from .config import settings
 
@@ -41,7 +45,11 @@ from .config import settings
 progress_node: contextvars.ContextVar[str] = contextvars.ContextVar("progress_node", default="validate")
 from .stacks import Stack, get_stack
 
+log = logging.getLogger(__name__)
+
 MAX_LOG_CHARS = 6000
+KILLED = "SandboxKilled: the system stopped this process, because the server ran out of memory or threads"
+_STOPPED = (-signal.SIGKILL, -signal.SIGABRT)  # no memory; no threads (uvloop aborts without a message)
 
 
 @dataclass
@@ -83,23 +91,69 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def _sandbox_identity() -> tuple[int, int] | None:
-    """(uid, gid) of the unprivileged sandbox user, when we can switch to it.
-
-    Generated code must not run as the server's user: it could read the server's
-    environment (API key) through /proc/<pid>/environ. In the Docker image the
-    server runs as root and every gate drops to the `sandbox` user.
-    """
-    if os.geteuid() != 0 or not settings.sandbox_user:
-        return None
-    try:
-        pw = pwd.getpwnam(settings.sandbox_user)
-    except KeyError:
-        return None
-    return pw.pw_uid, pw.pw_gid
-
-
 NPROC_LIMIT = 1024  # processes + threads of the sandbox user
+_THREAD_PROBE = "import threading, time\nfor _ in range(40): threading.Thread(target=time.sleep, args=(0.05,)).start()"
+
+
+class SandboxUser:
+    """The unprivileged user generated code runs as, when we can switch to one (None otherwise).
+
+    Generated code must not run as the server's user: it could read the server's environment (API key) through
+    /proc/<pid>/environ. In the Docker image the server runs as root and every gate drops to another user.
+
+    That user is a random number, not the fixed id of the `sandbox` account. Linux counts the threads of a user id
+    over the whole machine, so on a shared host another customer's containers with the same id can use up our
+    NPROC_LIMIT, and then no generated app can start a thread. An id is tried first, and changed if it stops working.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._chosen: tuple[int, int] | None = None
+
+    @staticmethod
+    def _account() -> tuple[int, int] | None:
+        if os.geteuid() != 0 or not settings.sandbox_user:
+            return None
+        try:
+            pw = pwd.getpwnam(settings.sandbox_user)
+        except KeyError:
+            return None
+        return pw.pw_uid, pw.pw_gid
+
+    @staticmethod
+    def works(uid: int, gid: int) -> bool:
+        """Can this user start threads?"""
+        try:
+            return subprocess.run(
+                [sys.executable, "-I", "-c", _THREAD_PROBE], cwd="/", env={}, user=uid, group=gid, extra_groups=[], check=False,
+                capture_output=True, timeout=20,
+                preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NPROC, (NPROC_LIMIT, NPROC_LIMIT)),
+            ).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def current(self) -> tuple[int, int] | None:
+        with self._lock:
+            if self._chosen is None and (account := self._account()):
+                self._chosen = self._pick(account)
+            return self._chosen
+
+    def renew(self, uid: int) -> None:
+        """This user cannot start threads any more: use another one from now on."""
+        with self._lock:
+            if self._chosen and self._chosen[0] == uid and not self.works(*self._chosen):
+                log.warning("sandbox user %d cannot start threads (its limit is shared with other containers)", uid)
+                self._chosen = self._pick(self._account() or self._chosen)
+
+    def _pick(self, account: tuple[int, int]) -> tuple[int, int]:
+        for _ in range(6):
+            uid = 20000 + secrets.randbelow(40000)
+            if self.works(uid, account[1]):
+                return uid, account[1]
+        return account  # e.g. a host that only allows ids it knows
+
+
+sandbox_user = SandboxUser()
 
 
 def resource_limits(cpu_seconds: int, memory_mb: int, limit_processes: bool):
@@ -128,13 +182,16 @@ def resource_limits(cpu_seconds: int, memory_mb: int, limit_processes: bool):
 class LocalSandbox:
     def __init__(self, timeout_s: int | None = None) -> None:
         self.timeout_s = timeout_s or settings.gate_timeout_s
-        self.identity = _sandbox_identity()
+
+    @property
+    def identity(self) -> tuple[int, int] | None:
+        return sandbox_user.current()
 
     def hand_over(self, workdir: Path) -> None:
         """Give the sandbox user ownership of a workspace it must write to (SQLite files)."""
-        if self.identity:
+        if identity := self.identity:
             for path in [workdir, *workdir.rglob("*")]:
-                os.chown(path, *self.identity)
+                os.chown(path, *identity)
 
     def spawn(
         self, args: list[str], workdir: Path, stdout: Any = subprocess.PIPE, cpu_seconds: int | None = None,
@@ -142,10 +199,12 @@ class LocalSandbox:
     ) -> subprocess.Popen:
         """Start a process for generated code: scrubbed env, own process group, unprivileged user, limits."""
         kwargs: dict[str, Any] = {}
-        if self.identity:
-            kwargs = {"user": self.identity[0], "group": self.identity[1], "extra_groups": []}
+        if identity := self.identity:
+            owner = workdir.stat()  # the user the workspace was handed to, also if a new one was chosen since
+            uid, gid = (owner.st_uid, owner.st_gid) if owner.st_uid else identity
+            kwargs = {"user": uid, "group": gid, "extra_groups": []}
         kwargs["preexec_fn"] = resource_limits(
-            cpu_seconds or self.timeout_s * 2, settings.sandbox_memory_mb, limit_processes=bool(self.identity)
+            cpu_seconds or self.timeout_s * 2, settings.sandbox_memory_mb, limit_processes=bool(identity)
         )
         return subprocess.Popen(
             args,
@@ -193,7 +252,7 @@ class LocalSandbox:
         while True:
             try:
                 out, _ = proc.communicate(timeout=1.0)
-                return proc.returncode, out
+                return proc.returncode, f"{out}\n{KILLED}" if proc.returncode in _STOPPED else out
             except subprocess.TimeoutExpired:
                 waited = time.monotonic() - started
                 try:
@@ -237,6 +296,8 @@ class LocalSandbox:
             while time.monotonic() < deadline:
                 if proc.poll() is not None:
                     detail = "server process exited during startup"
+                    if proc.returncode in _STOPPED:
+                        detail = KILLED
                     break
                 try:
                     r = httpx.get(f"http://127.0.0.1:{port}/health", timeout=1.0, trust_env=False)
@@ -277,6 +338,7 @@ class LocalSandbox:
         chosen = get_stack(stack)
         workdir = Path(tempfile.mkdtemp(prefix="vibestack-"))
         t0 = time.monotonic()
+        memory.room_for(memory.BUILD_MB)
         try:
             write_tree(workdir, files)
             self.hand_over(workdir)
@@ -296,12 +358,25 @@ class LocalSandbox:
                     (boot_ok, boot_out), (tests_ok, tests_out) = boot.result(), tests.result()
             finally:
                 shutil.rmtree(test_dir, ignore_errors=True)
+            if not boot_ok or not tests_ok:
+                self.check_user(f"{boot_out}\n{tests_out}", workdir)
             if not boot_ok:
                 return GateResult(False, "boot", self._clean(boot_out, workdir), time.monotonic() - t0)
             out = tests_out.replace(str(test_dir.resolve()) + "/", "").replace(str(test_dir) + "/", "")
             return GateResult(tests_ok, "tests", self._clean(out, workdir), time.monotonic() - t0)
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
+
+    def check_user(self, output: str, workdir: Path) -> bool:
+        """After a failure: True when the machine was at fault. A user that cannot start threads is replaced, so
+        the next try works."""
+        from .healing import SANDBOX_LIMIT
+
+        if not SANDBOX_LIMIT.search(output):
+            return False
+        if self.identity:
+            sandbox_user.renew(workdir.stat().st_uid)
+        return True
 
     def _prepared_tests(self, workdir: Path, stack: Stack) -> tuple[bool, str]:
         """Framework set-up (Django: tables), then the test-suite."""

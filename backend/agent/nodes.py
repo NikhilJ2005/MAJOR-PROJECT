@@ -922,7 +922,7 @@ def failure_report(state: AgentState) -> dict[str, Any]:
     v = state["validation"]
     _, reason = _keep_healing(state)
     if state.get("error_class") == "sandbox":
-        reason = "the sandbox ran out of threads or processes (a server limit, not a bug in your app); try again"
+        reason = "the server ran out of memory, threads or processes (a server limit, not a bug in your app); try again"
     report = (
         f"# Generation failed validation\n\n"
         f"Self-healing stopped after {state.get('iteration', 0)} repair attempts: **{reason}**.\n\n"

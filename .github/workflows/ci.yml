@@ -99,6 +99,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t vibestack .
+      # The sandbox as production runs it: root server, separate user for generated apps.
+      - run: docker run --rm vibestack python -m pytest -q -rs -p no:cacheprovider tests/test_sandbox_killed.py
       - run: docker build -t vibestack-runtime deploy/runtime
 
   kubernetes:

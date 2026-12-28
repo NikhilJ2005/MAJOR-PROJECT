@@ -13,12 +13,12 @@ from itertools import pairwise
 from .state import ProjectSpec
 
 SANDBOX_LIMIT = re.compile(
-    r"can't start new thread|Resource temporarily unavailable|BlockingIOError: \[Errno 11\]|Too many open files"
+    r"can't start new thread|Resource temporarily unavailable|BlockingIOError: \[Errno 11\]|Too many open files|SandboxKilled"
 )
 
 # Order matters: the first matching rule wins.
 _RULES: list[tuple[str, re.Pattern[str]]] = [
-    # The sandbox itself ran out of threads, processes or files: not a bug in the generated code.
+    # The sandbox itself ran out of memory, threads, processes or files: not a bug in the generated code.
     ("sandbox", SANDBOX_LIMIT),
     ("frontend", re.compile(r"FrontendContractError")),
     ("static", re.compile(r"StaticCheckError")),
