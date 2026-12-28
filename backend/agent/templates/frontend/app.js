@@ -145,6 +145,7 @@ function formatText(value, field, entityName) {
 function display(value, field, entityName) {
   if (value === null || value === undefined || value === "") return html`<span className="text-slate-300">—</span>`;
   if (field && field.type === "bool") return value ? html`<span className="text-emerald-600">✓</span>` : html`<span className="text-slate-300">–</span>`;
+  if (field && field.type === "json" && isPlainList(value)) return value.join(", ");
   if (field && field.type === "json") return html`<code className="text-xs text-slate-500">${JSON.stringify(value).slice(0, 60)}</code>`;
   if (field && field.choices && field.choices.length) return html`<${Badge} text=${value} />`;
   const text = formatText(value, field, entityName);
@@ -333,6 +334,18 @@ function localTime(value) {
   return /Z|[+-]\d\d:\d\d$/.test(value) && !Number.isNaN(d.getTime()) ? `${dayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}` : String(value).slice(0, 16);
 }
 
+/** A free-form field that holds a list (attendee_names, tags): people type one entry per line, not JSON. */
+const isList = (f) => f.type === "json" && /(s|list)$/.test(f.name) && !/(settings|details|preferences|params|stats|metrics|address|options)$/.test(f.name);
+const isPlainList = (v) => Array.isArray(v) && v.every((x) => typeof x === "string" || typeof x === "number");
+
+/** A choice in a dropdown, with what it belongs to: "General Admission · Summer Indie Fest". */
+function optionLabel(row, entity) {
+  const e = entityByName[entity];
+  const parent = e && entityLabelField(e) && e.fields.find((f) => f.references && f.references !== "User" && f.required);
+  const above = parent && REFS[parent.references] && REFS[parent.references].get(row[parent.name]);
+  return above ? `${rowLabel(row, entity)} · ${rowLabel(above, parent.references)}` : rowLabel(row, entity);
+}
+
 function FieldInput({ field, value, onChange, options, error }) {
   const base = `mt-1 w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-slate-400 ${error ? "border-rose-300" : "border-slate-200"}`;
   const only = field.references && field.required && value == null && (options || []).length === 1 ? options[0].id : null;
@@ -342,7 +355,7 @@ function FieldInput({ field, value, onChange, options, error }) {
   if (field.references) {
     input = html`<select className=${base} value=${value ?? ""} onChange=${(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}>
       <option value="">Choose ${pretty(field.name)}…</option>
-      ${(options || []).map((o) => html`<option key=${o.id} value=${o.id}>${rowLabel(o, field.references)}</option>`)}
+      ${(options || []).map((o) => html`<option key=${o.id} value=${o.id}>${optionLabel(o, field.references)}</option>`)}
     </select>`;
   } else if (field.choices && field.choices.length) {
     input = html`<select className=${base} value=${value ?? ""} onChange=${(e) => onChange(e.target.value || null)}>
@@ -352,9 +365,10 @@ function FieldInput({ field, value, onChange, options, error }) {
     input = html`<label className="mt-2 flex items-center gap-2 text-sm text-slate-600">
       <input type="checkbox" checked=${!!value} onChange=${(e) => onChange(e.target.checked)} /> ${title(field.name)}</label>`;
   } else if (field.type === "text" || field.type === "json") {
-    const text = field.type === "json" && typeof value !== "string" ? (value == null ? "" : JSON.stringify(value, null, 2)) : (value ?? "");
-    input = html`<textarea rows=${field.type === "json" ? 6 : 4} className=${`${base} ${field.type === "json" ? "font-mono text-xs" : ""}`}
-      value=${text} onInput=${(e) => onChange(e.target.value)} placeholder=${field.type === "json" ? '{ "key": "value" }' : ""} />`;
+    const lines = isList(field) && (value == null || typeof value === "string" || isPlainList(value));
+    const text = lines && Array.isArray(value) ? value.join("\n") : field.type === "json" && typeof value !== "string" ? (value == null ? "" : JSON.stringify(value, null, 2)) : (value ?? "");
+    input = html`<textarea rows=${lines ? 3 : field.type === "json" ? 6 : 4} className=${`${base} ${field.type === "json" && !lines ? "font-mono text-xs" : ""}`}
+      value=${text} onInput=${(e) => onChange(e.target.value)} placeholder=${lines ? "One per line" : field.type === "json" ? '{ "key": "value" }' : ""} />`;
   } else {
     const types = { int: "number", float: "number", decimal: "number", date: "date", datetime: "datetime-local" };
     const shown = field.type === "datetime" && value ? localTime(value) : (value ?? "");
@@ -378,7 +392,9 @@ function toPayload(entity, form) {
     if (f.type === "int") v = parseInt(v, 10);
     else if (f.type === "float" || f.type === "decimal") v = parseFloat(v);
     else if (f.type === "datetime" && String(v).length === 16) v = new Date(v).toISOString();  // typed in this person's own time
-    else if (f.type === "json" && typeof v === "string") {
+    else if (isList(f) && typeof v === "string" && !/^\s*[[{]/.test(v)) {
+      v = v.split("\n").map((line) => line.trim()).filter(Boolean);
+    } else if (f.type === "json" && typeof v === "string") {
       try {
         v = JSON.parse(v);
       } catch {
@@ -410,7 +426,7 @@ function ActionForm({ entity, action, row, me, onClose, onDone, toast }) {
   const owed = row && owes(action, row);
   const [form, setForm] = useState(owed ? { amount: row[action.field] } : {});
   const inputs = useMemo(() => ({ name: "", fields: action.inputs }), [action]);
-  const refs = useRefs(inputs, me);
+  const refs = useRefs(inputs, me, 0, true);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   async function submit(ev) {
@@ -455,7 +471,7 @@ function Drawer({ entity, row, preset, me, onClose, onSaved, toast }) {
   const fields = entity.fields.filter((f) => f !== machine);
   const mine = CFG.auth && me ? Object.fromEntries(entity.fields.filter((f) => f.references === "User").map((f) => [f.name, me.id])) : {};
   const [form, setForm] = useState(row ? { ...row } : { ...mine, ...preset, ...(machine ? { [machine.name]: machine.choices[0] } : {}) });
-  const refs = useRefs(entity, me);
+  const refs = useRefs(entity, me, 0, true);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   async function save(ev) {
@@ -509,7 +525,7 @@ async function people(me) {
 
 /** Load the rows this entity points at into REFS (and what those are named after), for labels and dropdowns.
  * Returns them by table name. */
-function useRefs(entity, me, again) {
+function useRefs(entity, me, again, forForm) {
   const [refs, setRefs] = useState({});
   useEffect(() => {
     let gone = false;
@@ -519,6 +535,7 @@ function useRefs(entity, me, again) {
         wanted.add(f.references);
         const target = entityByName[f.references];
         if (target && depth > 1 && !entityLabelField(target)) walk(target, depth - 1);
+        else if (target && forForm) for (const up of target.fields) if (up.references && up.references !== "User" && up.required) wanted.add(up.references);
       }
     };
     walk(entity, 3);
@@ -529,7 +546,7 @@ function useRefs(entity, me, again) {
       if (!gone) setRefs(Object.fromEntries(lists));
     })();
     return () => { gone = true; };
-  }, [entity, me, again]);
+  }, [entity, me, again, forForm]);
   return refs;
 }
 
