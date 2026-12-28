@@ -120,6 +120,8 @@ Step 2, design:
 - Every action declares its "inputs" (the JSON body it takes, as fields: name, type, required, min, max,
   choices, references), e.g. a deposit takes [{"name": "amount", "type": "decimal", "min": 0.01}]. The input is
   checked before the action runs (422), and the code and the tests both rely on exactly these names.
+  People type them into a form: use simple types. json only for a list of texts with a plural name (attendee_names),
+  which is entered one per line.
 - Prefer verified pattern actions ("kind"); they need no hand-written code and never fail:
   "transition" (field: a choices field, target: the new state; follows "transitions"; e.g. approve, ship,
   cancel), "adjust" (field: a number; direction "add" or "subtract"; input "amount"; never below min / 0,
