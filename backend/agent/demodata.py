@@ -68,6 +68,9 @@ _PRICE = re.compile(r"^(unit_|list_|sale_|base_)?(price|fee|rate|cost)$|_(price|
 _OWING = re.compile(r"amount_due|balance_due|outstanding|remaining_amount|amount_owed")
 _COUNT_ACTIVE = re.compile(r"on_loan|reserved|active_.*count|open_.*count|in_use")
 _COUNT_ALL = re.compile(r"booked|enrol|taken|registered_count|attendee.*count|bookings_count|_sold")
+_COMING = re.compile(r"publish|schedul|upcoming|announc|on_sale|confirm|planned|draft|open|registration")
+_HAPPENS = re.compile(r"start|begin|takes_place|event_date|scheduled|departs|(^|_)date$|held_on")
+_YEAR = re.compile(r"(^|_)year$")
 _WORKER = re.compile(r"assign|agent|handled|staff")
 _DECIDED_BY = re.compile(r"decid|approv|review|reject|resolv|clos|handl|complet|finish|cancel|check|process|verif")
 _LIMIT = re.compile(r"capacity|max_|seats$|total_copies")
@@ -218,12 +221,19 @@ class _Generator:
                 "name": e.name,
                 "owned": e.owned and self.spec.auth,
                 "refs": {f.name: f.references for f in e.fields if f.references},
-                "types": {f.name: f.type for f in e.fields},
+                "types": {f.name: self.kind_of_value(e, f) for f in e.fields},
                 "fixed_dates": [f.name for f in e.fields if _BIRTH.search(f.name) or _FIXED.search(f.name)],
                 "rows": [{"_owner": r.owner, "_created": (-1 - i * 5 % 16 if r.day > 0 else r.day - 1 - i % 3) if self.kind(e) == "records" or state_field(e) else -40 - i % 90,
                           **r} for i, r in enumerate(self.rows[e.name])],
             } for e in self.spec.entities],
         }
+
+    @staticmethod
+    def kind_of_value(e: EntitySpec, f: FieldSpec) -> str:
+        """The type of a field; "year" for a year that moves with today: the leave allowance of 2026, but not the
+        year a book was published."""
+        about_people = e.owned or any(x.references for x in e.fields)
+        return "year" if f.type == "int" and _YEAR.search(f.name) and about_people and not _FIXED.search(f.name) else f.type
 
     def fill(self, e: EntitySpec) -> list[_Row]:
         rng = random.Random(f"{self.spec.project_name}:{e.name}")
@@ -371,6 +381,9 @@ class _Generator:
             elif machine and state in path and len(path) > 1:
                 share = path.index(state) / (len(path) - 1)
                 r.day = round(12 - 40 * share) + rng.randint(-4, 4)
+                happens = any(f.type in ("date", "datetime") and _HAPPENS.search(f.name) for f in e.fields)
+                if happens and r.state == "open" and _COMING.search(str(state)):
+                    r.day = rng.randint(4, 30)  # tickets are on sale for events that are still to come
             else:
                 r.day = rng.randint(-40, -5) if r.state == "bad" else rng.randint(-30, 20)
             self.set_dates(e, r, original, rng)

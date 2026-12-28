@@ -46,6 +46,7 @@ def _rows(entity: dict, ids: dict, users: list, anchor: dt.date):
     """Each demo row as model keyword arguments: links become real ids, and dates move with today."""
     today = dt.datetime.now(dt.timezone.utc)
     shift, still = today.date() - anchor, dt.timedelta(0)
+    years = (today + dt.timedelta(days=14)).year - anchor.year  # an allowance per year: the one people need now
     for row in entity["rows"]:
         values = {"created_at": today + dt.timedelta(days=row.get("_created", 0), minutes=-7 * (len(row) % 60))}
         for name, value in row.items():
@@ -57,6 +58,8 @@ def _rows(entity: dict, ids: dict, users: list, anchor: dt.date):
             elif target:
                 made = ids.get(target, [])
                 value = made[(int(value) - 1) % len(made)] if made and value is not None else None
+            elif entity["types"].get(name) == "year":
+                value = value and int(value) + years
             else:
                 value = _value(entity["types"].get(name, "str"), value, still if name in entity["fixed_dates"] else shift)
             values[name] = value  # foreign keys by column (<name>_id) in every ORM

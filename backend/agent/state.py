@@ -55,6 +55,8 @@ def to_pascal(name: str) -> str:
 
 
 def pluralize(word: str) -> str:
+    if word.endswith("quiz"):
+        return word + "zes"
     if word.endswith("y") and not word.endswith(("ay", "ey", "oy", "uy")):
         return word[:-1] + "ies"
     if word.endswith(("s", "x", "z", "ch", "sh")):
