@@ -192,6 +192,9 @@ Rules:
 RULE_TESTS_USER = """Requirements:
 {requirements}
 
+The exact addresses. Use these, never the entity's name:
+{addresses}
+
 Design (JSON):
 {spec}"""
 

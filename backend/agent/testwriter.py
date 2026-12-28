@@ -41,13 +41,14 @@ def write_rule_tests(llm: Any, spec: ProjectSpec, stream: Any = None) -> tuple[s
     user = prompts.RULE_TESTS_USER.format(
         requirements=requirements_text(spec.requirements),
         spec=spec.model_dump_json(indent=1, exclude={"requirements": True, "entities": {"__all__": {"sample_rows"}}}),
+        addresses=addresses(spec),
     )
     # The tests decide what "correct" means for the whole build: worth the strong model.
     text, usage = ask(llm, "strong", system, user, effort="medium", stream=stream)
     source = parse_file_blocks(text).get(RULE_TESTS)
     if not source or not valid_test_file(source):
         return None, usage
-    source = connect_helpers(source, spec)
+    source = connect_helpers(correct_addresses(source, spec), spec)
     return (source if valid_test_file(source) else None), usage
 
 
@@ -69,6 +70,42 @@ def connect_helpers(source: str, spec: ProjectSpec) -> str:
         if f.name.startswith("test_") and any(n not in known and not re.search(rf"\b{n}\b", params) for n in needed):
             source = remove_test(source, f.name)
     return _import_login(source)
+
+
+def addresses(spec: ProjectSpec) -> str:
+    """Every table and action with its address, e.g. "LeaveRequest: /leave_requests/, POST /leave_requests/submit"."""
+    lines = []
+    for e in spec.entities:
+        actions = [f"{a.method} /{e.table}{a.path}" for a in spec.actions_for(e)]
+        lines.append(", ".join([f"- {e.name}: /{e.table}/ and /{e.table}/{{item_id}}", *actions]))
+    return "\n".join(lines)
+
+
+def correct_addresses(source: str, spec: ProjectSpec) -> str:
+    """Models like to guess: "/LeaveRequest/submit_request" is "/leave_requests/submit". Without this, every such
+    test fails with 404 whatever the code does, and has to be argued away one by one."""
+    def plain(text: str) -> str:
+        return re.sub(r"[_-]", "", text).lower()
+
+    tables = {e.table for e in spec.entities}
+    guesses: dict[str, str] = {}
+    for e in spec.entities:
+        for guess in (e.name, e.name + "s", e.name + "es", e.table):
+            guesses.setdefault(plain(guess), e.table)
+
+    def table(m: re.Match[str]) -> str:
+        return m[0] if m[1] in tables else f"/{guesses.get(plain(m[1]), m[1])}"
+
+    source = re.sub(r"""(?<=["'])/([A-Za-z][\w-]*)(?=[/"'?])""", table, source)
+    for e in spec.entities:
+        real = {a.segment for a in spec.actions_for(e)}
+        names = {plain(guess): a.segment for a in spec.actions_for(e) for guess in (a.segment, a.name)}
+
+        def action(m: re.Match[str], real: set[str] = real, names: dict[str, str] = names) -> str:
+            return m[0] if m[2] in real else m[1] + names.get(plain(m[2]), m[2])
+
+        source = re.sub(rf"""((?<=["'])/{e.table}/(?:{{[^{{}}]+}}/)?)([A-Za-z][\w-]*)(?=["'?/])""", action, source)
+    return source
 
 
 def _import_login(source: str) -> str:
