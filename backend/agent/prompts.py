@@ -91,7 +91,9 @@ Step 2, design:
   data only staff may change, otherwise "any_user".
   "owner" HIDES the rows from everybody else. Use it for personal things only: my orders, my requests, my
   invoices. What other people browse, book or buy (events, courses, products, rooms, job posts) must be visible:
-  "any_user" with "write_roles" naming who manages it. Ask for every role: can it see all it needs for its work?
+  "any_user" with "write_roles" naming who manages it. What a person orders, books or pays for (orders, bookings,
+  tickets, invoices, applications) is "owner", also when the description does not say so.
+  Ask for every role: can it see all it needs for its work, and nothing that belongs to somebody else?
 - Staff see private rows of a table when they have an action on it or are in its write_roles (then also name the
   roles that create the rows). Give them the rows that belong to it too: a front desk that checks guests in also
   works with the extras and invoices of a stay.
@@ -159,11 +161,11 @@ A verified design of a similar app, as an example of the depth and style expecte
 description; do not copy what the description does not ask for):
 {example}"""
 
-SPEC_HIDDEN_RETRY = """Your previous design cannot work, because people cannot see what they need:
+SPEC_ACCESS_RETRY = """Your previous design has a problem with who sees what:
 {problems}
-Return the complete design again with this fixed and everything else unchanged. Make a table visible ("any_user"
-with "write_roles") when others browse, book or buy it. Keep personal data private: then link to something the
-role can see instead, or let staff see it through write_roles."""
+Return the complete design again with this fixed and everything else unchanged. "any_user" (with "write_roles")
+for what others browse, book or buy: events, courses, products. "owner" for what belongs to one person: orders,
+bookings, tickets, invoices, unless the description says that everybody may see them."""
 
 SPEC_COVERAGE_RETRY = """Your design does not cover these requirements: {missing}.
 Add the entities, fields, rules or actions they need and list their ids in requirement_ids.

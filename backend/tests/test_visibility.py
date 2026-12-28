@@ -3,7 +3,7 @@
 import json
 
 from agent import blueprints, nodes
-from agent.analysis import hidden_from_users
+from agent.analysis import access_problems, hidden_from_users, shown_to_everybody
 from agent.codegen import staff_roles
 from agent.llm import Usage
 from agent.state import ProjectSpec
@@ -30,7 +30,7 @@ def test_a_shop_whose_visitors_see_nothing_is_noticed():
 
 def test_the_ready_made_designs_have_no_such_problem():
     for bp in blueprints.all_blueprints():
-        assert hidden_from_users(ProjectSpec.model_validate(bp["spec"])) == [], bp["id"]
+        assert access_problems(ProjectSpec.model_validate(bp["spec"])) == [], bp["id"]
 
 
 def test_staff_see_the_rows_their_action_is_about():
@@ -83,3 +83,22 @@ def test_an_always_empty_table_is_left_out_of_the_menu():
     config = {e["name"]: e["hidden_from"] for e in frontend_config(ProjectSpec.model_validate(blueprints.get("clinic")["spec"]))["entities"]}
     assert config["Invoice"] == ["doctor"] and config["Prescription"] == ["receptionist"]
     assert config["Appointment"] == config["Patient"] == config["Doctor"] == []
+
+
+def test_a_shop_that_shows_everybodys_orders_is_noticed():
+    """Seen live, one build later: every visitor could read all ticket codes."""
+    raw = {
+        "project_name": "tickets", "auth": True, "roles": [{"name": "visitor"}, {"name": "organiser", "self_signup": False}],
+        "entities": [
+            {"name": "TicketType", "write_roles": ["organiser"], "fields": [{"name": "name"}]},
+            {"name": "TicketOrder", "fields": [{"name": "quantity", "type": "int"}]},
+            {"name": "Ticket", "fields": [{"name": "code"}, {"name": "order_id", "type": "int", "references": "TicketOrder"}]}],
+        "actions": [{"name": "purchase", "entity": "TicketOrder", "path": "/purchase", "roles": ["visitor"], "description": "x",
+                     "inputs": [{"name": "ticket_type_id", "type": "int"}, {"name": "quantity", "type": "int"}]}]}
+    spec = ProjectSpec.model_validate(raw)
+    assert [p.split()[1] for p in shown_to_everybody(spec)] == ["TicketOrder", "Ticket"]
+    for e in raw["entities"][1:]:
+        e["write_access"] = "owner"
+    assert access_problems(ProjectSpec.model_validate(raw)) == []
+    # A link the model forgot to declare: the form offers the ticket types instead of asking for a number.
+    assert [i.references for i in spec.actions[0].inputs] == ["TicketType", None]

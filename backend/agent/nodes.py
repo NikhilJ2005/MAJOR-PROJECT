@@ -27,7 +27,7 @@ from typing import Any
 from langgraph.types import interrupt
 
 from . import blueprints, plugins, prompts
-from .analysis import check_coverage, hidden_from_users, requirements_text
+from .analysis import access_problems, check_coverage, requirements_text
 from .bughunt import failing_tests, static_check, update_bugs
 from .codegen import plan_files, render_project
 from .config import settings
@@ -188,10 +188,10 @@ def _design(llm: Any, state: AgentState) -> tuple[ProjectSpec, list[str], Usage]
     if len(missing) > 1:  # one uncovered requirement is logged, not worth a second full design call
         spec, usage = design(user + "\n\n" + prompts.SPEC_COVERAGE_RETRY.format(missing=", ".join(missing)), usage)
         missing = check_coverage(spec)
-    if problems := hidden_from_users(spec):
-        progress("parse_spec", "Some people cannot see what they need: improving the design…")
-        better, usage = design(user + "\n\n" + prompts.SPEC_HIDDEN_RETRY.format(problems="\n".join(problems)), usage)
-        if len(hidden_from_users(better)) < len(problems) and len(check_coverage(better)) <= max(1, len(missing)):
+    if problems := access_problems(spec):
+        progress("parse_spec", "Checking who sees what: improving the design…")
+        better, usage = design(user + "\n\n" + prompts.SPEC_ACCESS_RETRY.format(problems="\n".join(problems)), usage)
+        if len(access_problems(better)) < len(problems) and len(check_coverage(better)) <= max(1, len(missing)):
             spec, missing = better, check_coverage(better)
     return spec, missing, usage
 
