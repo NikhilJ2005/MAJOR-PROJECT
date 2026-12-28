@@ -513,6 +513,8 @@ def _clean_action_inputs(a: ActionSpec, known: set[str]) -> None:
     names: set[str] = set()
     kept: list[FieldSpec] = []
     for f in a.inputs:
+        if not f.references and f.type == "int" and f.name.endswith("_id") and to_pascal(f.name[:-3]) in known:
+            f.references = to_pascal(f.name[:-3])  # event_id is an Event: the form offers a choice, not a number box
         if f.references:
             target = to_pascal(f.references)
             if target not in known and target != "User":
