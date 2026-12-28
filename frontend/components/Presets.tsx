@@ -158,7 +158,13 @@ function Structure({ spec }: { spec: Spec }) {
 function seenBy(e: Entity, spec: Spec): string {
   if (e.write_access !== "owner") return "Everyone who is logged in";
   const staff = (spec.roles ?? []).filter((r) => r.self_signup === false).map((r) => r.name);
-  const named = new Set([...(e.write_roles ?? []), ...(spec.actions ?? []).filter((a) => a.entity === e.name).flatMap((a) => a.roles ?? [])]);
+  // Staff who work with a row also see the row it belongs to: the patient of an appointment (agent/codegen.py staff_roles).
+  const tables = new Set([e.name]);
+  for (const name of tables) for (const c of spec.entities) if (c.write_access === "owner" && c.fields.some((f) => f.references === name)) tables.add(c.name);
+  const named = new Set([
+    ...spec.entities.filter((x) => tables.has(x.name)).flatMap((x) => x.write_roles ?? []),
+    ...(spec.actions ?? []).filter((a) => tables.has(a.entity)).flatMap((a) => a.roles ?? []),
+  ]);
   const who = staff.filter((r) => named.has(r)).map((r) => capital(words(r)));
   return `The person it belongs to${who.length ? `, ${list(who)}` : ""}`;
 }

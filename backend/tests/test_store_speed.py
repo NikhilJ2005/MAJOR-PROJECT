@@ -1,7 +1,11 @@
 """Pages stay fast when the database is far away: few trips, and nothing is asked twice without need."""
 
+import dataclasses
+import io
+import shutil
 import time
 import uuid
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -33,6 +37,25 @@ def test_a_finished_build_is_read_once(offline, monkeypatch):
             assert client.get(f"/api/runs/{run_id}", headers=me).json()["has_artifact"]
             assert client.get(f"/api/runs/{run_id}/files/README.md", headers=me).status_code == 200
         assert len(reads) <= 1
+        # The disk of a container is new after a deployment: the zip is packed again.
+        shutil.rmtree(main.settings.runs_dir / run_id)
+        r = client.get(f"/api/runs/{run_id}/download", headers=me)
+        assert r.status_code == 200 and any(n.endswith("README.md") for n in zipfile.ZipFile(io.BytesIO(r.content)).namelist())
+
+
+def test_logins_survive_a_new_container(tmp_path, monkeypatch):
+    """Without SECRET_KEY, the generated key is kept in the database."""
+    from app import accounts
+    from app.store import Store
+
+    monkeypatch.delenv("SECRET_KEY", raising=False)
+    store, tokens = Store(f"sqlite:///{tmp_path}/p.db"), []
+    for container in ("one", "two"):
+        monkeypatch.setattr(accounts, "settings", dataclasses.replace(accounts.settings, data_dir=tmp_path / container))
+        monkeypatch.setattr(accounts, "_shared", None)
+        accounts.keep_secret_in(store.remember)
+        tokens.append(accounts.create_token(7))
+        assert accounts.user_id_from_token(tokens[0]) == 7
 
 
 def test_only_idle_connections_are_checked(tmp_path, monkeypatch):

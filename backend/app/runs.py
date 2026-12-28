@@ -22,12 +22,15 @@ import threading
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from langgraph.types import Command
 
+from agent import storage
 from agent.config import settings
 from agent.graph import build_graph, checkpointer, initial_state
+from agent.ledger import ledger_markdown, write_artifact
 from agent.llm import RunStopped, stop_check
 
 from .queue import RunQueue
@@ -545,7 +548,13 @@ class RunManager:
         return (values.get("files") or {}).get(path)
 
     def artifact(self, run_id: str) -> str | None:
-        return self._state(run_id).values.get("artifact_path")
+        """Where the zip of a finished build is. A container's disk is new after every deployment: a zip that is gone
+        is packed again from the saved files."""
+        values = self._state(run_id).values
+        path = values.get("artifact_path")
+        if path and not path.startswith(storage.S3_PREFIX) and not Path(path).exists() and values.get("files"):
+            path = write_artifact(values, values["spec"]["project_name"], {"VIBESTACK_LEDGER.md": ledger_markdown(values)})
+        return path
 
 
 def _budget(spec: dict | None) -> float:

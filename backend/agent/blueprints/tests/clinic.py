@@ -75,3 +75,6 @@ def test_patients_see_only_their_own_records(client, admin_headers, role_headers
     body = {"patient_id": patient["id"], "starts_at": soon(9), "reason": "Not mine"}
     assert client.post(f"/doctors/{appointment['doctor_id']}/book", json=body, headers=other).status_code == 409
     assert client.get(f"/appointments/{appointment['id']}", headers=role_headers("doctor")).status_code == 200
+    mine = client.get(f"/patients/{patient['id']}", headers=role_headers("doctor"))
+    assert mine.status_code == 200 and mine.json()["full_name"] == "Pat"  # the doctor knows who comes
+    assert client.patch(f"/patients/{patient['id']}", json={"full_name": "X"}, headers=role_headers("doctor")).status_code in (403, 404)

@@ -130,16 +130,29 @@ def sort_fields(e: EntitySpec) -> list[str]:
 
 
 def staff_roles(spec: ProjectSpec, e: EntitySpec, action: ActionSpec | None = None) -> tuple[str, ...]:
-    """Staff roles that work with other users' private rows: those one action (or any) on a single row names.
+    """Staff roles that work with other users' private rows: those an action on the table (or this one) names.
 
-    E.g. an instructor marks a member's booking as attended. Only roles an admin assigns count: a role anyone
+    E.g. an instructor marks a member's booking as attended, or door staff check in a ticket by its code. Only roles an admin assigns count: a role anyone
     can pick at sign-up never opens other users' rows."""
     if not e.owned or not spec.roles:
         return ()
     staff = {r.name for r in spec.roles if not r.self_signup}
     actions = [action] if action else spec.actions_for(e)
-    named = {r for a in actions if a.on_item for r in a.roles}
-    return tuple(sorted((named if action else named | set(e.write_roles)) & staff))
+    named = {r for a in actions for r in a.roles}
+    if action:
+        return tuple(sorted(named & staff))
+    named |= set(e.write_roles)
+    # Whoever works with an appointment also sees whose it is: rows a private row belongs to are readable too
+    # (not changeable, see staff_writers).
+    seen, queue = {e.name}, [e.name]
+    while queue:
+        above = queue.pop()
+        for child in spec.entities:
+            if child.owned and child.name not in seen and any(f.references == above for f in child.fields):
+                seen.add(child.name)
+                queue.append(child.name)
+                named |= set(child.write_roles) | {r for a in spec.actions_for(child) for r in a.roles}
+    return tuple(sorted(named & staff))
 
 
 def staff_writers(spec: ProjectSpec, e: EntitySpec) -> tuple[str, ...]:

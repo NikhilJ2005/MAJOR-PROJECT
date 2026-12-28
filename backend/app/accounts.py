@@ -7,6 +7,7 @@ import hmac
 import os
 import secrets
 import time
+from collections.abc import Callable
 
 import jwt
 
@@ -28,10 +29,23 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(digest.hex(), expected)
 
 
+_shared: str | None = None
+
+
+def keep_secret_in(remember: Callable[[str, str], str]) -> None:
+    """Without SECRET_KEY, a hosted server keeps its generated one in the database: the data folder of a container
+    is new after every deployment, which would log everybody out (and guests cannot log in again)."""
+    global _shared
+    if not os.environ.get("SECRET_KEY"):
+        _shared = remember("login_secret", _secret())
+
+
 def _secret() -> str:
-    """SECRET_KEY from the environment, else one generated once and kept in the data folder."""
+    """SECRET_KEY from the environment, else one generated once and kept (in the database, or the data folder)."""
     if os.environ.get("SECRET_KEY"):
         return os.environ["SECRET_KEY"]
+    if _shared:
+        return _shared
     path = settings.data_dir / "secret.key"
     if not path.exists():
         settings.data_dir.mkdir(parents=True, exist_ok=True)

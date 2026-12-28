@@ -68,6 +68,8 @@ _PRICE = re.compile(r"^(unit_|list_|sale_|base_)?(price|fee|rate|cost)$|_(price|
 _OWING = re.compile(r"amount_due|balance_due|outstanding|remaining_amount|amount_owed")
 _COUNT_ACTIVE = re.compile(r"on_loan|reserved|active_.*count|open_.*count|in_use")
 _COUNT_ALL = re.compile(r"booked|enrol|taken|registered_count|attendee.*count|bookings_count|_sold")
+_WORKER = re.compile(r"assign|agent|handled|staff")
+_DECIDED_BY = re.compile(r"decid|approv|review|reject|resolv|clos|handl|complet|finish|cancel|check|process|verif")
 _LIMIT = re.compile(r"capacity|max_|seats$|total_copies")
 _OCCUPIED = re.compile(r"on_loan|loaned|occupied|rented|in_use|borrowed|checked_out|assigned|booked")
 _FREE = re.compile(r"available|free|vacant|in_stock|idle")
@@ -467,7 +469,9 @@ class _Generator:
         if not self.users:
             return
         links = [f for f in e.fields if f.references == "User"]
-        pool = self.role_users(e, links[0].name if links else "")
+        # The person a row belongs to: not the agent it is assigned to, nor the manager who decided.
+        whose = next((f for f in links if not _WORKER.search(f.name) and not _DECIDED_BY.search(f.name)), None)
+        pool = self.role_users(e, whose.name if whose else "")
         personal = self.kind(e) in ("people", "staff") and bool(links)
         parent = self.parent(e)
         there: dict[Any, set[int]] = {}  # who already has a row on this parent: nobody books one class twice
@@ -487,10 +491,15 @@ class _Generator:
                     owner = next((p for p in pool if p not in used), owner)
                 used.add(owner)
             row.owner = owner
+            machine = state_field(e)
+            waiting = machine is not None and row.get(machine.name) == main_path(machine)[0]
             for f in links if not personal else []:
+                if waiting and not f.required and _DECIDED_BY.search(f.name):
+                    row[f.name] = None  # nobody has decided on a pending request
+                    continue
                 if row.get(f.name) is not None or f.required:
                     mine = self.role_users(e, f.name)
-                    row[f.name] = row.owner if row.owner in mine and f is links[0] else mine[i % len(mine)]
+                    row[f.name] = row.owner if row.owner in mine and f is whose else mine[i % len(mine)]
             if not e.owned:
                 row.owner = None
 
