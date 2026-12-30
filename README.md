@@ -2,21 +2,32 @@
 
 **Describe an app in plain English. Eight AI agents design it, build it, test it, repair their own mistakes and run it live.** You get a full-stack web app: a React frontend on a FastAPI, Flask or Django backend, with a database, logins, roles and tests.
 
-
-
 | Start page | The design, before anything is built | A generated app |
 |---|---|---|
 | ![Start page with eight complete apps](frontend/public/guide/start.webp) | ![Tables, connections and status flows of a class booking app](frontend/public/guide/design.webp) | ![Dashboard of a generated clinic app](docs/screenshots/generated-app.webp) |
 
-## Try it in two minutes
+## What using it looks like
 
-1. Open the live site and press **Try it now as a guest**. There is nothing to type.
+There is no public demo link here, because every build uses a paid AI key. A live demo is available on request, and [Run it](#run-it) shows how to start it on your computer, also without a key.
+
+1. Open the site and press **Try it now as a guest**. There is nothing to type.
 2. A **clinic app** builds in front of you, usually in less than a minute. A short tour explains the screen.
 3. Sign in to the app with one click as Admin, Patient, Doctor or Receptionist. **View as** switches between them, so you can see what each role may see and do.
 4. Press the logo to reach the start page. Pick one of eight complete apps and look at its architecture, or choose **Describe your own**.
 5. Ask for a change in the chat, such as *"add reviews with a 1–5 star rating"*, and watch version 2 being built. **What happened** explains the build in plain words. **Engineer view** shows the code, the tests and every fix.
 
 An app of your own takes about 2 to 4 minutes when the site is quiet. If every builder is busy, your build waits in line and starts by itself.
+
+The site has its own guide, from the first build to downloading the code:
+
+![The guide: quick start and table of contents](docs/screenshots/guide.webp)
+
+<details>
+<summary>Show the whole guide as a picture</summary>
+
+![The complete guide page](docs/screenshots/guide-full.webp)
+
+</details>
 
 ## How it works
 
