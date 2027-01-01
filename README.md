@@ -8,7 +8,7 @@
 
 ## What using it looks like
 
-There is no public demo link here, because every build uses a paid AI key. A live demo is available on request, and [Run it](#run-it) shows how to start it on your computer, also without a key.
+
 
 1. Open the site and press **Try it now as a guest**. There is nothing to type.
 2. A **clinic app** builds in front of you, usually in less than a minute. A short tour explains the screen.
